@@ -2,7 +2,7 @@
 
 Thank you for your interest. IOP is early-stage research, so counterexamples, questions about the contract and pointers to related work are as useful as code.
 
-The project has no license yet. Please open an issue before preparing a code contribution.
+The project uses the [Apache License 2.0](LICENSE), which also covers contributions. Please open an issue before preparing a code contribution.
 
 ## Ground rules
 

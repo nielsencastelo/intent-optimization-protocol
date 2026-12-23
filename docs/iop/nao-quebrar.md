@@ -18,6 +18,8 @@ Verify all of them with `python -m unittest discover -v` and `python oracle.py`.
 | Entries are immutable, published after the read succeeds, and never replace a newer revision | A failure or a slow reader must not corrupt the cache | `FailureTest`, `CacheTest` |
 | Authorization runs on every call, before the cache, with a scope from the host | Revoked access must not be served from cache | `ScopeTest` |
 | Only seeds 11, 17 and 23 run in the pilot | Reserved seeds would be contaminated | None: enforced by `argparse` in `benchmarks/e1.py` |
+| Model-written code runs only inside `benchmarks/sandbox.py`: no network, host files, writable disk or privileges | It is untrusted | `SandboxTest` (skipped without Docker) |
+| Model-written SQL runs only through `ReadOnlySql`, never in the production server | Same reason; the contract does not accept SQL | `ReadOnlySqlTest` |
 | Real data stays in `data/` and results in `runs/`, both ignored by Git; reports never list customers | License, size and privacy | None: check in review |
 | A batch gives each write its own revision and log entry, and saves nothing if any write fails | Skipped or partial entries would hide a gap | `BatchTest` |
 | A rejected write changes neither data nor revision | Same reason | `TransactionTest` |

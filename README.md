@@ -11,7 +11,7 @@ AI agents often repeat an analytical query while the data underneath keeps chang
 
 [Quickstart](#quickstart) · [MCP server](#use-it-from-an-mcp-client) · [Pilot results](#pilot-results) · [Limitations](#limitations) · [Documentation](docs/README.md)
 
-> **Status: early research.** The executor, planner and local Model Context Protocol (MCP) server work on synthetic data and on a public retail dataset. All results so far are exploratory, and the comparison with real agents has not been run.
+> **Status: early research.** The executor, planner and local Model Context Protocol (MCP) server work on synthetic data and on a public retail dataset. All results so far are exploratory, including a first end-to-end comparison with a local model.
 
 ## Why it matters
 
@@ -147,7 +147,20 @@ Values are the time of `repair` divided by the time of full recomputation, **inc
 
 Repair wins when few groups change or when groups are large. It loses when many small groups change. No incorrect answer was found in these runs.
 
-These numbers come from one machine and in-memory SQLite, and they measure the executor only, without a model or an agent. The [pilot notes](docs/iop/discovery/README.md) give the method, confidence intervals where available, and the negative results.
+These numbers come from one machine and in-memory SQLite, and they measure the executor only.
+
+**End to end with a local model.** A 9B model answered 120 questions per condition over 100,000 flights. All answers were correct.
+
+| What the model writes | P95 | Ratio to code with SQL |
+|---|---|---|
+| Python that calls SQL (control) | 3,189 ms | 1.00 |
+| SQL | 3,178 ms | 1.00 |
+| Full intent (current contract) | 3,611 ms | 1.13 (loses) |
+| Compact intent (experimental) | 2,541 ms | 0.80 |
+
+The model takes seconds and the query milliseconds, so at this scale the planner saves only about 1% of the total time. The compact intent wins because the model writes fewer tokens. See [D08](docs/iop/discovery/D08-end-to-end-local-model.md) for the method and its limits.
+
+The [pilot notes](docs/iop/discovery/README.md) give the method, confidence intervals where available, and the negative results.
 
 ### Run the benchmarks
 
@@ -157,7 +170,7 @@ python -m benchmarks.retail --batches day --max-steps 20
 python -m benchmarks.report runs/<run_id>
 ```
 
-`e1` uses synthetic data. `retail` downloads about 45 MB on its first run. Both replay identical events against every policy and write raw attempts, a summary and an environment manifest to `runs/`.
+`e1` uses synthetic data. `retail` downloads about 45 MB on its first run. Both replay identical events against every policy and write raw attempts, a summary and an environment manifest to `runs/`. The end-to-end benchmark, `python -m benchmarks.e2`, also needs Ollama and Docker.
 
 ## Correctness first
 
@@ -170,6 +183,7 @@ python -m benchmarks.report runs/<run_id>
 ## Limitations
 
 - **One query shape:** a filtered top-k ranking by sum, with a minimum count, in two domains (flights and orders).
+- **One model:** the end-to-end pilot used a single local model and simple, single-step questions.
 - **Local only:** one process, one SQLite database and MCP over stdio. There is no remote transport or multi-user authorization.
 - **Manual threshold:** the planner uses a fixed repair threshold, and the pilot shows that one value does not fit every dataset.
 - **Narrow baseline:** full recomputation uses a covering index, but no other database or materialized view has been compared.
@@ -184,7 +198,8 @@ python -m benchmarks.report runs/<run_id>
 | Executor benchmarks on synthetic and real data | Pilot done |
 | Second domain with synthetic orders | Pilot done |
 | Cost estimate in place of the fixed threshold | Next |
-| End-to-end comparison with a local model and programmatic tool use | Planned |
+| End-to-end comparison with a local model and sandboxed code | Pilot done |
+| Confirmatory run with a frozen design | Planned |
 
 ## Repository layout
 
@@ -208,4 +223,4 @@ Created and developed by **Nielsen Castelo Damasceno Dantas** ([@nielsencastelo]
 
 ## License
 
-No license has been chosen yet, so no permission to reuse the code is granted at this point.
+Copyright 2026 Nielsen Castelo Damasceno Dantas. Licensed under the [Apache License 2.0](LICENSE).

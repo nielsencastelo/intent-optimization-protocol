@@ -9,3 +9,4 @@
 | [D05](D05-bounded-log-reading.md) | Can the planner notice a large change without reading the whole log? | Pilot done |
 | [D06](D06-orders-group-size.md) | Do the conclusions hold in a second domain with larger groups? | Pilot done |
 | D07 | Can a cost estimate replace the fixed threshold? | Open |
+| [D08](D08-end-to-end-local-model.md) | Is IOP faster end to end with a real model? | Pilot done |

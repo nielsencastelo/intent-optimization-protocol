@@ -16,6 +16,9 @@
 | `benchmarks/calibrate.py` | Threshold suggestion from pilot runs |
 | `benchmarks/bootstrap.py` | Paired bootstrap for P95 ratios |
 | `benchmarks/transport.py` | Same answers in process and over MCP stdio |
+| `benchmarks/e2.py` | End-to-end comparison with a local model in Ollama |
+| `benchmarks/e2_server.py` | MCP server for E2: adds read-only SQL and the compact intent |
+| `benchmarks/sandbox.py` | Docker container that runs model-written Python |
 | `benchmarks/report.py` | Markdown tables computed from the raw log |
 | `iop/errors.py` | Errors with a stable `code` |
 

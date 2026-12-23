@@ -1,5 +1,14 @@
 # Decisions
 
+## 2026-12-23: end-to-end benchmark and license
+
+- `benchmarks/e2.py` compares six ways for a local model to answer the same questions. See [D08](discovery/D08-end-to-end-local-model.md).
+- Raw SQL and the compact intent live in a separate benchmark server, so the production contract did not change.
+- Sandboxed programs may answer with `answer` or with their last expression, as in a REPL. Without this, the control failed because of form, not reasoning.
+- The project uses the Apache License 2.0.
+
+Open question: whether the contract should drop its constant fields, which made the model slower in D08.
+
 ## 2026-12-23: second domain and bounded log reading
 
 - Column names moved to `iop/domain.py`. `ORDERS` replicates the study on data with fewer, larger groups. The flights contract and its answers did not change.
@@ -69,4 +78,4 @@ Interpretations of points the contract leaves open:
 - Flights are restricted to the same destinations and years as intents.
 - If `SUM(cents)` exceeds 64 bits, SQLite fails and the client gets `snapshot_unavailable`, never a rounded value. Not covered by a test.
 
-Open questions: license; how the trusted authorization scope will be supplied.
+Open questions: how the trusted authorization scope will be supplied.

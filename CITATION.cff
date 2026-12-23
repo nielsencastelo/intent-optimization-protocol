@@ -3,6 +3,7 @@ message: "If you use this project in your research, please cite it."
 title: "Intent Optimization Protocol (IOP)"
 type: software
 version: 0.1.0
+license: Apache-2.0
 authors:
   - given-names: "Nielsen Castelo"
     family-names: "Damasceno Dantas"
