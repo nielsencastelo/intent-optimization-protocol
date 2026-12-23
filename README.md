@@ -103,7 +103,7 @@ python -m benchmarks.report runs/<run_id>
 
 `e1` uses synthetic flights. `retail` replays real sales and cancellations from [Online Retail II](https://doi.org/10.24432/C5CG6D) (Chen, 2012, CC BY 4.0); the first run downloads about 45 MB and converts it. Both replay identical events against every policy and write raw attempts, a summary and an environment manifest to `runs/`.
 
-The [pilot notes](docs/iop/discovery/README.md) show where repair wins and where it loses. They measure the executor only and are exploratory.
+The [pilot notes](docs/iop/discovery/README.md) show where repair wins and where it loses. So far, it wins when few groups change or when groups are large, and it loses when many small groups change. These runs measure the executor only and are exploratory.
 
 ## Correctness first
 

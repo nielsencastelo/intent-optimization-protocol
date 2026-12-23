@@ -7,6 +7,7 @@
 - `adaptive` stops reading the log as soon as the affected groups exceed the threshold. In that case `changed_groups` in the trace is a lower bound.
 - The oracle was not changed. It reads rows by position, so orders only need their query fields renamed.
 - Verified: 78 tests, including random changes to orders checked by the oracle.
+- Results: [D05](discovery/D05-bounded-log-reading.md) and [D06](discovery/D06-orders-group-size.md). A fixed threshold does not transfer between datasets, so `Planner` still has no default.
 
 ## 2026-12-23: large changes, intervals and transport
 
