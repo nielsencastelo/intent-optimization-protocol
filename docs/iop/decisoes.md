@@ -1,5 +1,23 @@
 # Decisions
 
+## 2026-12-23: second domain and bounded log reading
+
+- Column names moved to `iop/domain.py`. `ORDERS` replicates the study on data with fewer, larger groups. The flights contract and its answers did not change.
+- Store errors were renamed from `*_flight` to `*_record`. They are not part of the contract.
+- `adaptive` stops reading the log as soon as the affected groups exceed the threshold. In that case `changed_groups` in the trace is a lower bound.
+- The oracle was not changed. It reads rows by position, so orders only need their query fields renamed.
+- Verified: 78 tests, including random changes to orders checked by the oracle.
+
+## 2026-12-23: large changes, intervals and transport
+
+- Above the threshold, `adaptive` used to rebuild every group each time. It now rebuilds at the first large change and drops the groups if the next one is also large. They are built again at the first change small enough to repair (`state_missing`).
+- **Tried and reverted:** dropping the groups at the first large change. It removed the gain when bursts are isolated ([D03](discovery/D03-large-changes.md)).
+- Without a threshold, `adaptive` never builds groups, because it would never use them.
+- `calibrate.py` compares repair with a rebuild estimated from the same steps and accepts any pilot run.
+- Reports include 95% bootstrap intervals for P95 and mean ratios. Whole sequences are resampled, and no interval is shown for fewer than 10.
+- Pilot sequences are derived from the pilot seeds (`--sequences`), so the reserved seeds stay untouched.
+- Verified: 70 tests and `oracle.py`. Scale, intervals and MCP transport: [D04](discovery/D04-intervals-scale-transport.md).
+
 ## 2026-12-23: batched writes and threshold calibration
 
 - `FlightStore.batch()` commits several writes together. A failed write discards the whole batch, even if the caller catches the error, because a partial write could be missing from the log.

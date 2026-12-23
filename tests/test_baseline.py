@@ -7,9 +7,9 @@ from pathlib import Path
 
 from iop.errors import (
     BatchFailed,
-    DuplicateFlight,
-    FlightNotFound,
-    InvalidFlight,
+    DuplicateRecord,
+    RecordNotFound,
+    InvalidRecord,
     InvalidIntent,
     SnapshotUnavailable,
 )
@@ -155,11 +155,11 @@ class TransactionTest(StoreCase):
 
     def test_rejected_writes_keep_state(self):
         self.assert_unchanged_by(
-            DuplicateFlight, lambda: self.store.insert([1, "Z", "LON", 2026, 1, True])
+            DuplicateRecord, lambda: self.store.insert([1, "Z", "LON", 2026, 1, True])
         )
-        self.assert_unchanged_by(FlightNotFound, lambda: self.store.cancel(999))
-        self.assert_unchanged_by(FlightNotFound, lambda: self.store.correct_amount(999, 1))
-        self.assert_unchanged_by(InvalidFlight, lambda: self.store.correct_amount(1, -1))
+        self.assert_unchanged_by(RecordNotFound, lambda: self.store.cancel(999))
+        self.assert_unchanged_by(RecordNotFound, lambda: self.store.correct_amount(999, 1))
+        self.assert_unchanged_by(InvalidRecord, lambda: self.store.correct_amount(1, -1))
         for row in (
             [20, "z", "LON", 2026, 1, True],
             [20, "Z", "NYC", 2026, 1, True],
@@ -168,7 +168,7 @@ class TransactionTest(StoreCase):
             [20, "Z", "LON", 2026, 1],
         ):
             with self.subTest(row=row):
-                self.assert_unchanged_by(InvalidFlight, lambda: self.store.insert(row))
+                self.assert_unchanged_by(InvalidRecord, lambda: self.store.insert(row))
 
     def test_failure_on_revision_rolls_back_data(self):
         # Failure injected after the flight changes and before the commit.
@@ -181,7 +181,7 @@ class TransactionTest(StoreCase):
     def test_duplicate_in_load_rolls_back_everything(self):
         row = [1, "A", "LON", 2026, 1, True]
         with FlightStore(":memory:") as store:
-            with self.assertRaises(DuplicateFlight):
+            with self.assertRaises(DuplicateRecord):
                 store.load([row, row])
             store.load([row])
 
@@ -211,14 +211,14 @@ class BatchTest(StoreCase):
 
     def test_failure_discards_everything(self):
         before = execute(self.store, INTENT)
-        with self.assertRaises(FlightNotFound):
+        with self.assertRaises(RecordNotFound):
             with self.store.batch():
                 self.store.cancel(2)
                 self.store.cancel(999)
         with self.assertRaises(BatchFailed):
             with self.store.batch():
                 self.store.cancel(2)
-                with self.assertRaises(FlightNotFound):
+                with self.assertRaises(RecordNotFound):
                     self.store.cancel(999)
         self.assertEqual(execute(self.store, INTENT), before)
         self.assertEqual(self.logged(), [])

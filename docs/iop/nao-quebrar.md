@@ -13,6 +13,8 @@ Verify all of them with `python -m unittest discover -v` and `python oracle.py`.
 | Cached state keeps groups below the cutoff | They can enter the ranking without changing | `test_unchanged_group_enters_ranking` |
 | Cache entries match by `epoch` and revision | The initial load keeps revision 0; equal numbers can describe different histories | `test_initial_load_does_not_match_empty_cache` |
 | `rerank` always equals `rank` | The shortcut is only valid down to the old boundary | `RerankTest` |
+| Groups are dropped only at the second consecutive large change, and a repair never starts from dropped or outdated groups | Dropping them at the first burst made the workload slower ([D03](discovery/D03-large-changes.md)) | `DropStateTest` |
+| Bootstrap resamples whole sequences | Steps in a sequence are dependent; resampling them would make intervals too narrow | `RatioIntervalTest` covers the ratios; check the unit in review |
 | Entries are immutable, published after the read succeeds, and never replace a newer revision | A failure or a slow reader must not corrupt the cache | `FailureTest`, `CacheTest` |
 | Authorization runs on every call, before the cache, with a scope from the host | Revoked access must not be served from cache | `ScopeTest` |
 | Only seeds 11, 17 and 23 run in the pilot | Reserved seeds would be contaminated | None: enforced by `argparse` in `benchmarks/e1.py` |
@@ -21,4 +23,7 @@ Verify all of them with `python -m unittest discover -v` and `python oracle.py`.
 | A rejected write changes neither data nor revision | Same reason | `TransactionTest` |
 | Order is sum descending, passenger ascending, and the limit comes last | Ties must be deterministic | `cold_tie` scenario, `DifferentialTest` |
 | Missing or extra fields and booleans used as integers are rejected | Clients must not smuggle in SQL, scope or revision | `InvalidIntentTest` |
-| `completed = 1` stays literal in the SQL | SQLite only uses the partial index if it can prove the predicate | `QueryPlanTest` |
+| Domains are defined in code, never by a client | Their names go into the SQL text | None: check in review |
+| One database file holds one domain | Two domains would share revisions and log columns | `test_domains_do_not_mix` |
+| The log may be read partially only when the answer will be recomputed | A partial set of affected groups would give a wrong repair | `EarlyStopTest` |
+| The flag filter (`completed = 1`, `paid = 1`) stays literal in the SQL | SQLite only uses the partial index if it can prove the predicate | `QueryPlanTest` |

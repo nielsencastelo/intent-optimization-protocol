@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from xml.etree.ElementTree import iterparse
 
-from benchmarks.e1 import passenger_name
+from benchmarks.e1 import group_name
 from benchmarks.replay import Condition, add_arguments, run
 
 URL = "https://archive.ics.uci.edu/static/public/502/online+retail+ii.zip"
@@ -151,7 +151,7 @@ def to_events(lines, counts):
         if quantity > 0 and price > 0 and line["invoice"].isdigit():
             flight_id += 1
             counts["sales"] += 1
-            name = passenger_name(int(line["customer"]))
+            name = group_name(int(line["customer"]))
             cents = round(price * quantity * 100)
             open_lines[key].append([flight_id, quantity])
             yield *when, ("insert", (flight_id, name, destination, day.year, cents, True))

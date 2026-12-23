@@ -13,16 +13,16 @@ class SnapshotUnavailable(IopError):
     code = "snapshot_unavailable"
 
 
-class InvalidFlight(IopError):
-    code = "invalid_flight"
+class InvalidRecord(IopError):
+    code = "invalid_record"
 
 
-class DuplicateFlight(IopError):
-    code = "duplicate_flight"
+class DuplicateRecord(IopError):
+    code = "duplicate_record"
 
 
-class FlightNotFound(IopError):
-    code = "flight_not_found"
+class RecordNotFound(IopError):
+    code = "record_not_found"
 
 
 class Unauthorized(IopError):

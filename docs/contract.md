@@ -4,6 +4,10 @@ Scope: read-only queries, one process, local SQLite and synthetic data from a si
 
 This document describes the target. See the [roadmap](../README.md#roadmap) for what is implemented.
 
+## Domains
+
+This version describes flights. The code also supports synthetic orders, with the same rules and different names: `paid_revenue` ranks each `product` by paid orders, filtered by `region` (`NORTH`, `SOUTH`, `EAST` or `WEST`) and `year`.
+
 ## Input
 
 Use the `intent` object from `fixtures/scenarios.json`. Require every field and reject extra fields.

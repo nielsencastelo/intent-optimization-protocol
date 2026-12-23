@@ -4,13 +4,15 @@ import json
 import sys
 from pathlib import Path
 
+from iop.domain import FLIGHTS, ORDERS
 from iop.errors import IopError
 from iop.executor import execute
-from iop.intent import COUNT_GT_RANGE, DESTINATIONS, FIELDS, LIMIT_RANGE, YEAR_RANGE
+from iop.intent import COUNT_GT_RANGE, LIMIT_RANGE, intent_fields
 from iop.planner import Planner
-from iop.store import FlightStore
+from iop.store import Store
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18")
+DOMAINS = {domain.table: domain for domain in (FLIGHTS, ORDERS)}
 SERVER_INFO = {"name": "intent-optimization-protocol", "version": "0.1.0"}
 
 
@@ -18,36 +20,44 @@ def _integer(bounds):
     return {"type": "integer", "minimum": bounds[0], "maximum": bounds[1]}
 
 
-INTENT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "version": {"type": "integer", "const": 1},
-        "metric": {"type": "string", "const": "completed_spend"},
-        "destination": {"type": "string", "enum": list(DESTINATIONS)},
-        "year": _integer(YEAR_RANGE),
-        "count_gt": _integer(COUNT_GT_RANGE)
-        | {"description": "Keep passengers with strictly more completed flights than this."},
-        "limit": _integer(LIMIT_RANGE),
-        "freshness": {"type": "string", "const": "exact"},
-    },
-    "required": sorted(FIELDS),
-    "additionalProperties": False,
-}
-ANSWER_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "version": {"type": "integer"},
-        "snapshot": {"type": "integer"},
-        "plan": {"type": "string", "enum": ["full", "hit", "repair"]},
-        "rows": {
-            "type": "array",
-            "items": {"type": "array"},
-            "description": "[passenger, completed flights, total cents]",
+def intent_schema(domain):
+    return {
+        "type": "object",
+        "properties": {
+            "version": {"type": "integer", "const": 1},
+            "metric": {"type": "string", "const": domain.metric},
+            domain.segment: {"type": "string", "enum": list(domain.segments)},
+            domain.period: _integer(domain.period_range),
+            "count_gt": _integer(COUNT_GT_RANGE) | {
+                "description": f"Keep each {domain.group} with strictly more {domain.flag} "
+                f"{domain.table} than this."
+            },
+            "limit": _integer(LIMIT_RANGE),
+            "freshness": {"type": "string", "const": "exact"},
         },
-        "fallback_reason": {"type": ["string", "null"]},
-    },
-    "required": ["version", "snapshot", "plan", "rows", "fallback_reason"],
-}
+        "required": sorted(intent_fields(domain)),
+        "additionalProperties": False,
+    }
+
+
+def answer_schema(domain):
+    return {
+        "type": "object",
+        "properties": {
+            "version": {"type": "integer"},
+            "snapshot": {"type": "integer"},
+            "plan": {"type": "string", "enum": ["full", "hit", "repair"]},
+            "rows": {
+                "type": "array",
+                "items": {"type": "array"},
+                "description": f"[{domain.group}, {domain.flag} {domain.table}, total cents]",
+            },
+            "fallback_reason": {"type": ["string", "null"]},
+        },
+        "required": ["version", "snapshot", "plan", "rows", "fallback_reason"],
+    }
+
+
 REVISION_SCHEMA = {
     "type": "object",
     "properties": {"revision": {"type": "integer"}},
@@ -65,27 +75,29 @@ def _tool(name, description, input_schema, output_schema):
     }
 
 
-TOOLS = [
-    _tool(
-        "iop_query",
-        "Rank passengers by completed spend. Exact at the returned snapshot; may reuse or "
-        "repair earlier work.",
-        INTENT_SCHEMA,
-        ANSWER_SCHEMA,
-    ),
-    _tool(
-        "iop_query_full",
-        "Same answer as iop_query, always recomputed from the database.",
-        INTENT_SCHEMA,
-        ANSWER_SCHEMA,
-    ),
-    _tool(
-        "iop_revision",
-        "Return the current data revision.",
-        {"type": "object", "properties": {}, "additionalProperties": False},
-        REVISION_SCHEMA,
-    ),
-]
+def tools(domain):
+    metric = domain.metric.replace("_", " ")
+    return [
+        _tool(
+            "iop_query",
+            f"Rank each {domain.group} by {metric}. Exact at the returned snapshot; may reuse "
+            "or repair earlier work.",
+            intent_schema(domain),
+            answer_schema(domain),
+        ),
+        _tool(
+            "iop_query_full",
+            "Same answer as iop_query, always recomputed from the database.",
+            intent_schema(domain),
+            answer_schema(domain),
+        ),
+        _tool(
+            "iop_revision",
+            "Return the current data revision.",
+            {"type": "object", "properties": {}, "additionalProperties": False},
+            REVISION_SCHEMA,
+        ),
+    ]
 
 
 class RpcError(Exception):
@@ -145,7 +157,7 @@ class Server:
         if not self._initialized:
             raise RpcError(-32600, "initialize first")
         if method == "tools/list":
-            return {"tools": TOOLS}
+            return {"tools": tools(self._store.domain)}
         if method == "tools/call":
             return self._call(params.get("name"), params.get("arguments", {}))
         raise RpcError(-32601, "method not found")
@@ -190,16 +202,19 @@ def serve(server, source, target):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", default=":memory:", help="SQLite path (default: in memory)")
-    parser.add_argument("--load", type=Path, help="JSON file whose 'flights' fill an empty store")
+    parser.add_argument("--domain", choices=DOMAINS, default="flights")
+    parser.add_argument(
+        "--load", type=Path, help="JSON file whose 'flights' or 'orders' fill an empty store"
+    )
     parser.add_argument(
         "--repair-threshold",
         type=float,
         help="largest fraction of affected groups to repair; without it, always recompute",
     )
     args = parser.parse_args()
-    with FlightStore(args.db) as store:
+    with Store(args.db, DOMAINS[args.domain]) as store:
         if args.load:
-            store.load(json.loads(args.load.read_text(encoding="utf-8"))["flights"])
+            store.load(json.loads(args.load.read_text(encoding="utf-8"))[args.domain])
         planner = Planner(store, repair_threshold=args.repair_threshold)
         serve(Server(store, planner), sys.stdin.buffer, sys.stdout.buffer)
 

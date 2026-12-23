@@ -2,6 +2,8 @@
 
 **Exploratory results**, with the same limitations as [D01](D01-executor-pilot.md). All 2,345 attempts in the five runs were correct.
 
+> The planner and `calibrate.py` changed later the same day. The `adaptive` figures and the calibration command below apply to commit `1107371`. See [D03](D03-large-changes.md).
+
 ## Threshold
 
 **Method.** Choose the threshold on synthetic data by comparing the time to repair with the time to rebuild all groups. Then test it on real data that played no part in the choice.

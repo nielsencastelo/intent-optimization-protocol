@@ -1,4 +1,5 @@
 import random
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -127,6 +128,67 @@ class LazyStateTest(PlannerCase):
         self.check("repair", None, planner)
 
 
+class DropStateTest(PlannerCase):
+    def groups_cached(self, planner):
+        return next(iter(planner._cache._entries.values())).groups is not None
+
+    def change(self, *flight_ids, cents):
+        for flight_id in flight_ids:
+            self.store.correct_amount(flight_id, cents)
+
+    def test_single_burst_keeps_groups(self):
+        planner = Planner(self.store, "adaptive", 0.25)  # one of the four groups
+        planner.answer(INTENT)
+        for cents in (10, 20):  # a small change in between resets the count
+            self.change(1, 3, cents=cents)
+            self.check("full", "above_threshold", planner)
+            self.assertTrue(self.groups_cached(planner))
+            self.change(1, cents=cents + 1)
+            self.check("repair", None, planner)
+
+    def test_repeated_large_changes_drop_groups_until_a_small_one(self):
+        planner = Planner(self.store, "adaptive", 0.25)
+        planner.answer(INTENT)
+        for cents, kept in ((10, True), (11, False), (12, False)):
+            self.change(1, 3, cents=cents)
+            self.check("full", "above_threshold", planner)
+            self.assertEqual(self.groups_cached(planner), kept)
+            self.store.cancel(6)  # irrelevant: changes nothing in this decision
+            self.check("hit", None, planner)
+        self.store.correct_amount(1, 20)
+        self.check("full", "state_missing", planner)
+        self.assertTrue(self.groups_cached(planner))
+        self.store.correct_amount(1, 30)
+        self.check("repair", None, planner)
+
+    def test_without_threshold_groups_are_never_built(self):
+        planner = Planner(self.store)
+        planner.answer(INTENT)
+        self.store.cancel(2)
+        self.check("full", "no_estimate", planner)
+        self.assertFalse(self.groups_cached(planner))
+
+
+class EarlyStopTest(PlannerCase):
+    def test_log_reading_stops_above_the_threshold(self):
+        planner = Planner(self.store, "adaptive", 0.25)  # at most one of the four groups
+        planner.answer(INTENT)
+        for flight_id in (1, 3, 5, 8):
+            self.store.correct_amount(flight_id, 10)
+        answer, trace = planner.answer_with_trace(INTENT)
+        self.assertEqual(answer["fallback_reason"], "above_threshold")
+        self.assertEqual(trace.changed_groups, 2)
+        self.assertEqual(answer["rows"], execute(self.store, INTENT)["rows"])
+
+    def test_gap_is_still_found_below_the_threshold(self):
+        planner = Planner(self.store, "adaptive", 0.25)
+        planner.answer(INTENT)
+        self.store.cancel(2)
+        self.store.correct_amount(1, 10)
+        self.store.prune_changes(1)
+        self.check("full", "log_incomplete", planner)
+
+
 class FallbackTest(PlannerCase):
     def test_pruned_log(self):
         self.store.cancel(2)
@@ -187,7 +249,7 @@ class FailureTest(PlannerCase):
 
     def test_failure_during_repair_keeps_old_entry(self):
         self.store.cancel(2)
-        with mock.patch("iop.planner.GROUP_SQL", "SELECT broken"):
+        with mock.patch.object(Planner, "_repair", side_effect=sqlite3.OperationalError):
             with self.assertRaises(SnapshotUnavailable):
                 self.planner.answer(INTENT)
         self.check("repair")

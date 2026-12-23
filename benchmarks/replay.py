@@ -33,9 +33,11 @@ MINIMUM = "observed_minimum"  # offline control: the fastest attempt, never a re
 class Condition:
     name: str
     seed: int | None
-    flights: list
+    rows: list
     batches: Iterable  # each batch is a list of (FlightStore method, *arguments)
     intent: dict
+    replicate: int = 0  # independent sequences share a seed and differ here
+    store: type = FlightStore
 
 
 def make_planner(store, method, threshold):
@@ -66,30 +68,38 @@ def unique_intent(intent, step):
     return intent | {"limit": 11 + offset, "count_gt": intent["count_gt"] + turn}
 
 
+def oracle_query(domain, asked):
+    """The oracle reads rows by position and only knows the names used for flights."""
+    return asked | {"destination": asked[domain.segment], "year": asked[domain.period]}
+
+
 def run_condition(condition, args, folder):
     """Yield one record per attempt."""
     stores = {}
     intent = condition.intent
     try:
-        with FlightStore(":memory:") as base:
-            base.load(condition.flights)
+        with condition.store(":memory:") as base:
+            base.load(condition.rows)
             for method in METHODS:
                 path = ":memory:"
                 if args.storage == "file":
-                    path = Path(folder) / f"{condition.seed}-{condition.name}-{method}.db"
+                    name = f"{condition.seed}-{condition.replicate}-{condition.name}-{method}.db"
+                    path = Path(folder) / name
                 stores[method] = base.clone(path, method in LOGGED)
+        domain = stores["full"].domain
         planners = {m: make_planner(stores[m], m, args.threshold) for m in METHODS}
 
         def query(step, phase, asked, order, maintenance=None, writes=0):
             truth = execute(stores["full"], asked)
             if args.verify_oracle:
                 with stores["full"].snapshot() as snapshot:
-                    flights = snapshot.db.execute("SELECT * FROM flights").fetchall()
-                if truth["rows"] != reference(flights, asked):
+                    rows = snapshot.db.execute(f"SELECT * FROM {domain.table}").fetchall()
+                if truth["rows"] != reference(rows, oracle_query(domain, asked)):
                     raise AssertionError("SQL diverges from the oracle: inspect manually")
             for method in order:
                 record = {
-                    "seed": condition.seed, "condition": condition.name, "step": step,
+                    "seed": condition.seed, "replicate": condition.replicate,
+                    "condition": condition.name, "step": step,
                     "phase": phase, "method": method, "writes": writes,
                     "maintenance_ms": maintenance[method] if maintenance else None,
                     "snapshot": None, "plan": None, "fallback_reason": None,
@@ -135,8 +145,8 @@ def run_condition(condition, args, folder):
 def measure_memory(condition, threshold):
     """Python heap used by one cold answer, in KiB. Excludes memory owned by SQLite."""
     usage = {}
-    with FlightStore(":memory:") as store:
-        store.load(condition.flights)
+    with condition.store(":memory:") as store:
+        store.load(condition.rows)
         for method in METHODS:
             planner = make_planner(store, method, threshold)
             tracemalloc.start()
@@ -149,6 +159,10 @@ def measure_memory(condition, threshold):
     return usage
 
 
+def sequence_key(record):
+    return record["seed"], record.get("replicate", 0)
+
+
 def total_ms(record):
     return record["latency_ms"] + (record["maintenance_ms"] or 0)
 
@@ -158,7 +172,7 @@ def summarize(records):
     attempts = defaultdict(list)
     for record in records:
         cells[record["condition"], record["phase"], record["method"]].append(record)
-        key = record["seed"], record["condition"], record["step"], record["phase"]
+        key = sequence_key(record), record["condition"], record["step"], record["phase"]
         attempts[key].append(record)
     for (_, condition, _, phase), group in attempts.items():
         correct = [record for record in group if record["correct"]]

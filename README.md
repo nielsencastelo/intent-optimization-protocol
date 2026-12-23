@@ -122,6 +122,7 @@ The [pilot notes](docs/iop/discovery/README.md) show where repair wins and where
 | Change log, versioned cache and group-level repair | Done |
 | Local MCP server and client | Done |
 | Executor benchmarks on synthetic and real data | Pilot done |
+| Second domain with synthetic orders | Pilot done |
 | End-to-end comparison with programmatic tool use | Planned |
 
 Negative results will be reported too.

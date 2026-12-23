@@ -1,7 +1,7 @@
 """Choose between full recomputation, a cache hit and group-level repair."""
 import heapq
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import perf_counter
 
 from iop.cache import Entry, StateCache
@@ -13,32 +13,16 @@ RULE_VERSION = 1  # bump when the meaning of an intent or of a cached state chan
 LOCAL_SCOPE = "local"
 POLICIES = ("full", "invalidate", "repair", "adaptive")
 
-GROUPS_SQL = """
-SELECT passenger, COUNT(*), SUM(cents) FROM flights
-WHERE completed = 1 AND destination = ? AND year = ?
-GROUP BY passenger
-"""
-GROUP_SQL = """
-SELECT COUNT(*), SUM(cents) FROM flights
-WHERE completed = 1 AND destination = ? AND year = ? AND passenger = ?
-"""
-# Passengers that contributed to the answer before or after any logged change.
-AFFECTED_SQL = """
-SELECT old_passenger FROM changes
-WHERE revision > ? AND old_completed = 1 AND old_destination = ? AND old_year = ?
-UNION
-SELECT new_passenger FROM changes
-WHERE revision > ? AND new_completed = 1 AND new_destination = ? AND new_year = ?
-"""
-
 
 @dataclass(frozen=True)
 class Trace:
     """Execution metadata, kept out of the contract response."""
 
     cache_revision: int | None
-    changed_groups: int | None  # None when the log was not consulted or not usable
-    total_groups: int | None
+    # None when the log was not consulted or not usable. Above the threshold it is a lower
+    # bound, because reading stops there.
+    changed_groups: int | None
+    total_groups: int | None  # last known count; the groups may no longer be cached
     decision_ms: float
 
 
@@ -47,7 +31,7 @@ def _order(row):
 
 
 def rank(groups, intent):
-    eligible = ((p, n, total) for p, (n, total) in groups.items() if n > intent.count_gt)
+    eligible = ((g, n, total) for g, (n, total) in groups.items() if n > intent.count_gt)
     return tuple(heapq.nsmallest(intent.limit, eligible, key=_order))
 
 
@@ -59,10 +43,10 @@ def rerank(groups, intent, old_rows, affected):
     still fill it up to that old boundary. Otherwise, scan everything.
     """
     candidates = [row for row in old_rows if row[0] not in affected]
-    for passenger in affected:
-        count, total = groups.get(passenger, (0, 0))
+    for group in affected:
+        count, total = groups.get(group, (0, 0))
         if count > intent.count_gt:
-            candidates.append((passenger, count, total))
+            candidates.append((group, count, total))
     candidates.sort(key=_order)
     top = tuple(candidates[: intent.limit])
     if len(old_rows) < intent.limit:
@@ -82,8 +66,11 @@ class Planner:
     full: always recompute.
     invalidate: reuse visible rows only while the revision is identical.
     repair: repair whenever the log allows it.
-    adaptive: repair while affected groups <= repair_threshold * cached groups.
-        Without a threshold there is no cost estimate, so it recomputes.
+    adaptive: repair while affected groups <= repair_threshold * known groups. The
+        first change above it rebuilds the groups, betting that it was a single burst. If
+        the next one is also above it, recompute only the answer and drop the groups until
+        a change is small enough to repair.
+        Without a threshold there is no cost estimate, so it never builds groups.
 
     With lazy_state=True, the first answer of an intent caches only its rows. The groups
     needed for repair are built when the data changes and the intent is asked again.
@@ -111,7 +98,7 @@ class Planner:
 
     def answer_with_trace(self, raw_intent, scope=LOCAL_SCOPE):
         started = perf_counter()
-        intent = parse_intent(raw_intent)
+        intent = parse_intent(raw_intent, self._store.domain)
         if self._authorize(scope) is not True:
             raise Unauthorized("the scope may not run this intent")
 
@@ -121,12 +108,15 @@ class Planner:
             plan, reason, affected = self._decide(snapshot, intent, cached)
             decision_ms = (perf_counter() - started) * 1000
             if plan == "full":
-                with_groups = self._keeps_groups and not (self._lazy_state and cached is None)
-                entry = self._recompute(snapshot, intent, with_groups)
+                known = cached.group_count if cached else None
+                entry = replace(
+                    self._recompute(snapshot, intent, self._builds_groups(cached, reason), known),
+                    after_large_change=reason == "above_threshold",
+                )
             elif plan == "repair":
                 entry = self._repair(snapshot, intent, cached, affected)
             else:
-                entry = Entry(snapshot.epoch, snapshot.revision, cached.rows, cached.groups)
+                entry = replace(cached, revision=snapshot.revision)
 
         # Publish only after the read transaction has finished successfully.
         if self._policy != "full":
@@ -134,13 +124,13 @@ class Planner:
         trace = Trace(
             cache_revision=cached.revision if cached else None,
             changed_groups=None if affected is None else len(affected),
-            total_groups=None if entry.groups is None else len(entry.groups),
+            total_groups=entry.group_count,
             decision_ms=decision_ms,
         )
         return response(snapshot.revision, plan, entry.rows, reason), trace
 
     def _decide(self, snapshot, intent, cached):
-        """Return (plan, fallback reason, affected passengers or None)."""
+        """Return (plan, fallback reason, affected groups or None)."""
         if cached is None:
             return "full", None, None
         if cached.epoch != snapshot.epoch:
@@ -152,25 +142,49 @@ class Planner:
         if not self._keeps_groups:
             return "full", "invalidated", None
 
+        most = None  # affected groups that may still be repaired, when known
+        if self._policy == "adaptive" and self._threshold is not None:
+            if cached.group_count is not None:
+                most = self._threshold * cached.group_count
         try:
-            affected = self._affected(snapshot, intent, cached.revision)
+            affected = self._affected(snapshot, intent, cached.revision, most)
         except sqlite3.Error:
             return "full", "log_unavailable", None
         if affected is None:
             return "full", "log_incomplete", None
         if not affected:
             return "hit", None, affected  # changes proven irrelevant
-        if cached.groups is None:
-            return "full", "state_missing", affected
         if self._policy == "adaptive":
             if self._threshold is None:
                 return "full", "no_estimate", affected
-            if len(affected) > self._threshold * len(cached.groups):
+            if most is not None and len(affected) > most:
                 return "full", "above_threshold", affected
+        if cached.groups is None:
+            return "full", "state_missing", affected
         return "repair", None, affected
 
-    @staticmethod
-    def _affected(snapshot, intent, since):
+    def _builds_groups(self, cached, reason):
+        """Whether a full recomputation should also prepare a later repair."""
+        if not self._keeps_groups:
+            return False
+        if reason == "above_threshold":
+            return not cached.after_large_change
+        if self._policy == "adaptive" and self._threshold is None:
+            return False
+        return not (self._lazy_state and cached is None)
+
+    def _affected(self, snapshot, intent, since, most):
+        """Return the affected groups, or None if the log has a gap.
+
+        Stop as soon as there are more than `most`. The answer is then recomputed, so the
+        rest of the log, including any gap in it, no longer matters.
+        """
+        image = (since, intent.segment, intent.period)
+        affected = set()
+        for (group,) in snapshot.db.execute(self._store.domain.affected_sql, image * 2):
+            affected.add(group)
+            if most is not None and len(affected) > most:
+                return affected
         # Revisions are unique, so an equal count proves there is no gap.
         logged = snapshot.db.execute(
             "SELECT COUNT(*) FROM changes WHERE revision > ? AND revision <= ?",
@@ -178,28 +192,28 @@ class Planner:
         ).fetchone()[0]
         if logged != snapshot.revision - since:
             return None
-        image = (since, intent.destination, intent.year)
-        return frozenset(row[0] for row in snapshot.db.execute(AFFECTED_SQL, image * 2))
+        return affected
 
-    @staticmethod
-    def _recompute(snapshot, intent, with_groups):
+    def _recompute(self, snapshot, intent, with_groups, known_groups):
         if not with_groups:
-            rows = tuple(full_rows(snapshot.db, intent))
-            return Entry(snapshot.epoch, snapshot.revision, rows, None)
-        found = snapshot.db.execute(GROUPS_SQL, (intent.destination, intent.year))
-        groups = {passenger: (count, total) for passenger, count, total in found}
-        return Entry(snapshot.epoch, snapshot.revision, rank(groups, intent), groups)
+            rows = tuple(full_rows(snapshot.db, self._store.domain, intent))
+            return Entry(snapshot.epoch, snapshot.revision, rows, None, known_groups)
+        found = snapshot.db.execute(
+            self._store.domain.groups_sql, (intent.segment, intent.period)
+        )
+        groups = {group: (count, total) for group, count, total in found}
+        rows = rank(groups, intent)
+        return Entry(snapshot.epoch, snapshot.revision, rows, groups, len(groups))
 
-    @staticmethod
-    def _repair(snapshot, intent, cached, affected):
+    def _repair(self, snapshot, intent, cached, affected):
         groups = dict(cached.groups)
-        for passenger in affected:
+        for group in affected:
             count, total = snapshot.db.execute(
-                GROUP_SQL, (intent.destination, intent.year, passenger)
+                self._store.domain.group_sql, (intent.segment, intent.period, group)
             ).fetchone()
             if count:
-                groups[passenger] = count, total
+                groups[group] = count, total
             else:
-                groups.pop(passenger, None)
+                groups.pop(group, None)
         rows = rerank(groups, intent, cached.rows, affected)
-        return Entry(snapshot.epoch, snapshot.revision, rows, groups)
+        return Entry(snapshot.epoch, snapshot.revision, rows, groups, len(groups))

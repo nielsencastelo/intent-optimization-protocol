@@ -11,7 +11,9 @@ class Entry:
     epoch: str
     revision: int
     rows: tuple
-    groups: dict | None  # passenger -> (count, total), including groups below the cutoff
+    groups: dict | None  # group -> (count, total), including groups below the cutoff
+    group_count: int | None = None  # last known number of groups, kept without them
+    after_large_change: bool = False  # the last relevant change exceeded the threshold
 
 
 class StateCache:
