@@ -1,5 +1,13 @@
 # Decisions
 
+## 2026-12-23: batched writes and threshold calibration
+
+- `FlightStore.batch()` commits several writes together. A failed write discards the whole batch, even if the caller catches the error, because a partial write could be missing from the log.
+- `benchmarks/calibrate.py` suggests a threshold from query time only. The pilot suggests 0.30.
+- `Planner` still has no default threshold: the value comes from one machine and one query shape.
+
+Results: [discovery/D02-threshold-and-writes.md](discovery/D02-threshold-and-writes.md).
+
 ## 2026-12-23: incremental ranking, lazy state and real data
 
 - `rerank` avoids scanning every group after a repair, and `lazy_state` avoids building groups for one-off intents. Lazy state is off by default: it moves the cost to the first relevant change.

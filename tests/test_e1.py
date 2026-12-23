@@ -18,7 +18,7 @@ class E1Test(unittest.TestCase):
                     code = main([
                         "--rows", "200", "--steps", "2", "--fractions", "0", "0.1", "1",
                         "--storage", storage, "--distribution", "skewed",
-                        "--verify-oracle", "--output", folder,
+                        "--verify-oracle", "--batch-writes", "--output", folder,
                     ])
                 self.assertEqual(code, 0)
                 run = next(Path(folder).iterdir())

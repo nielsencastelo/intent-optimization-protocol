@@ -4,7 +4,13 @@ import sqlite3
 from contextlib import contextmanager
 from typing import NamedTuple
 
-from iop.errors import DuplicateFlight, FlightNotFound, InvalidFlight, SnapshotUnavailable
+from iop.errors import (
+    BatchFailed,
+    DuplicateFlight,
+    FlightNotFound,
+    InvalidFlight,
+    SnapshotUnavailable,
+)
 from iop.intent import DESTINATIONS, YEAR_RANGE, is_int_in
 
 MAX_SQLITE_INT = 2**63 - 1
@@ -91,6 +97,8 @@ class FlightStore:
 
     def __init__(self, path, track_changes=True):
         self._track_changes = track_changes
+        self._in_batch = False
+        self._batch_failed = False
         # isolation_level=None: transactions are opened explicitly below.
         self._db = sqlite3.connect(path, isolation_level=None)
         try:
@@ -189,11 +197,41 @@ class FlightStore:
 
         self._change(flight_id, after)
 
+    @contextmanager
+    def batch(self):
+        """Commit several writes at once. Each one still gets its own revision and log entry.
+
+        If any write fails, the whole batch is rolled back, even if the caller catches the
+        error. Snapshots are unavailable on this instance until the batch ends.
+        """
+        if self._in_batch:
+            raise ValueError("batches cannot be nested")
+        with self._transaction("IMMEDIATE"):
+            self._in_batch, self._batch_failed = True, False
+            try:
+                yield
+            finally:
+                self._in_batch = False
+            if self._batch_failed:
+                raise BatchFailed("a write in the batch failed; nothing was saved")
+
+    @contextmanager
+    def _write(self):
+        if not self._in_batch:
+            with self._transaction("IMMEDIATE"):
+                yield
+            return
+        try:
+            yield
+        except BaseException:
+            self._batch_failed = True
+            raise
+
     def _change(self, flight_id, make_after):
         """Apply one write. `make_after` maps the old row to the new one (None deletes)."""
         if not is_int_in(flight_id, (1, MAX_SQLITE_INT)):
             raise InvalidFlight("flight_id must be a positive integer")
-        with self._transaction("IMMEDIATE"):
+        with self._write():
             before = self._db.execute(
                 "SELECT * FROM flights WHERE flight_id = ?", (flight_id,)
             ).fetchone()

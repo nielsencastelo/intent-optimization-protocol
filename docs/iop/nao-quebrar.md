@@ -17,6 +17,7 @@ Verify all of them with `python -m unittest discover -v` and `python oracle.py`.
 | Authorization runs on every call, before the cache, with a scope from the host | Revoked access must not be served from cache | `ScopeTest` |
 | Only seeds 11, 17 and 23 run in the pilot | Reserved seeds would be contaminated | None: enforced by `argparse` in `benchmarks/e1.py` |
 | Real data stays in `data/` and results in `runs/`, both ignored by Git; reports never list customers | License, size and privacy | None: check in review |
+| A batch gives each write its own revision and log entry, and saves nothing if any write fails | Skipped or partial entries would hide a gap | `BatchTest` |
 | A rejected write changes neither data nor revision | Same reason | `TransactionTest` |
 | Order is sum descending, passenger ascending, and the limit comes last | Ties must be deterministic | `cold_tie` scenario, `DifferentialTest` |
 | Missing or extra fields and booleans used as integers are rejected | Clients must not smuggle in SQL, scope or revision | `InvalidIntentTest` |

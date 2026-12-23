@@ -27,3 +27,7 @@ class FlightNotFound(IopError):
 
 class Unauthorized(IopError):
     code = "unauthorized"
+
+
+class BatchFailed(IopError):
+    code = "batch_failed"

@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from iop.errors import (
+    BatchFailed,
     DuplicateFlight,
     FlightNotFound,
     InvalidFlight,
@@ -191,6 +192,48 @@ class TransactionTest(StoreCase):
         self.store._db.execute("DROP TABLE flights")
         with self.assertRaises(SnapshotUnavailable):
             execute(self.store, INTENT)
+
+
+class BatchTest(StoreCase):
+    def logged(self):
+        with self.store.snapshot() as snapshot:
+            found = snapshot.db.execute("SELECT revision FROM changes ORDER BY revision")
+            return [row[0] for row in found]
+
+    def test_each_write_keeps_its_revision(self):
+        with self.store.batch():
+            self.store.cancel(2)
+            self.store.insert([10, "C", "LON", 2026, 50, True])
+        self.assertEqual(self.logged(), [1, 2])
+        self.assertEqual(
+            execute(self.store, INTENT)["rows"], [["C", 2, 1350], ["B", 2, 1000]]
+        )
+
+    def test_failure_discards_everything(self):
+        before = execute(self.store, INTENT)
+        with self.assertRaises(FlightNotFound):
+            with self.store.batch():
+                self.store.cancel(2)
+                self.store.cancel(999)
+        with self.assertRaises(BatchFailed):
+            with self.store.batch():
+                self.store.cancel(2)
+                with self.assertRaises(FlightNotFound):
+                    self.store.cancel(999)
+        self.assertEqual(execute(self.store, INTENT), before)
+        self.assertEqual(self.logged(), [])
+        self.store.cancel(2)  # later writes still work
+        self.assertEqual(self.logged(), [1])
+
+    def test_no_snapshot_or_nesting_inside(self):
+        with self.store.batch():
+            with self.assertRaises(SnapshotUnavailable):
+                execute(self.store, INTENT)
+            with self.assertRaises(ValueError):
+                with self.store.batch():
+                    pass
+            self.store.cancel(2)
+        self.assertEqual(self.logged(), [1])
 
 
 class SnapshotTest(unittest.TestCase):

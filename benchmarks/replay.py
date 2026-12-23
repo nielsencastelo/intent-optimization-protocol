@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import tracemalloc
 from collections import defaultdict
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,9 +44,10 @@ def make_planner(store, method, threshold):
     return Planner(store, method)
 
 
-def apply_events(store, events):
-    for kind, *values in events:
-        getattr(store, kind)(*values)
+def apply_events(store, events, batch_writes):
+    with store.batch() if batch_writes else nullcontext():
+        for kind, *values in events:
+            getattr(store, kind)(*values)
 
 
 def elapsed_ms(started):
@@ -120,7 +122,7 @@ def run_condition(condition, args, folder):
             maintenance = {}
             for method in order:
                 started = perf_counter()
-                apply_events(stores[method], events)
+                apply_events(stores[method], events, args.batch_writes)
                 maintenance[method] = elapsed_ms(started)
             yield from query(step, "after_change", intent, order, maintenance, len(events))
             yield from query(step, "repeat", intent, order)
@@ -195,6 +197,9 @@ def git(*command):
 
 def add_arguments(parser):
     parser.add_argument("--storage", choices=("memory", "file"), default="memory")
+    parser.add_argument(
+        "--batch-writes", action="store_true", help="one transaction per step, not per write"
+    )
     parser.add_argument("--threshold", type=float, default=0.1, help="adaptive repair threshold")
     parser.add_argument("--verify-oracle", action="store_true", help="slow: check every query")
     parser.add_argument("--output", type=Path, default=Path("runs"))

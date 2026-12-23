@@ -3,7 +3,7 @@
 | File | Responsibility |
 |---|---|
 | `iop/intent.py` | `parse_intent`: strict validation into a frozen `Intent` |
-| `iop/store.py` | `FlightStore`: schema, transactional writes, change log, `snapshot()` |
+| `iop/store.py` | `FlightStore`: schema, transactional writes, `batch()`, change log, `snapshot()` |
 | `iop/executor.py` | `execute`: full plan and response; `explain`: query plan |
 | `iop/cache.py` | `StateCache`: bounded LRU that refuses older revisions |
 | `iop/planner.py` | `Planner`: policies, authorization, decision and repair |
@@ -12,6 +12,7 @@
 | `benchmarks/replay.py` | Paired replay engine: methods, raw log, summary, memory |
 | `benchmarks/e1.py` | Synthetic workload |
 | `benchmarks/retail.py` | Real sales and cancellations mapped to the contract |
+| `benchmarks/calibrate.py` | Threshold suggestion from pilot runs |
 | `benchmarks/report.py` | Markdown tables computed from the raw log |
 | `iop/errors.py` | Errors with a stable `code` |
 
