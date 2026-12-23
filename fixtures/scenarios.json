@@ -1,0 +1,17 @@
+{
+  "intent": {"version":1,"metric":"completed_spend","destination":"LON","year":2026,"count_gt":1,"limit":2,"freshness":"exact"},
+  "columns":["flight_id","passenger","destination","year","cents","completed"],
+  "flights":[[1,"A","LON",2026,400,true],[2,"A","LON",2026,600,true],[3,"B","LON",2026,700,true],[4,"B","LON",2026,300,true],[5,"C","LON",2026,1300,true],[6,"A","PAR",2026,900,true],[7,"C","LON",2025,900,true],[8,"D","LON",2026,800,true],[9,"D","LON",2026,100,true]],
+  "steps":[
+    {"case":"cold_tie","rev":0,"expected":[["A",2,1000],["B",2,1000]]},
+    {"case":"warm","rev":0,"expected":[["A",2,1000],["B",2,1000]]},
+    {"case":"cancel_promotes_D","rev":1,"cancel":2,"expected":[["B",2,1000],["D",2,900]]},
+    {"case":"new_leader","rev":2,"insert":[10,"C","LON",2026,50,true],"expected":[["C",2,1350],["B",2,1000]]},
+    {"case":"unrelated","rev":3,"cancel":6,"expected":[["C",2,1350],["B",2,1000]]},
+    {"case":"correct_amount","rev":4,"update":[3,100],"expected":[["C",2,1350],["D",2,900]]},
+    {"case":"empty","rev":4,"override":{"destination":"DUB"},"expected":[]},
+    {"case":"strict_cutoff","rev":4,"override":{"count_gt":2},"expected":[]},
+    {"case":"new_limit","rev":4,"override":{"limit":1},"expected":[["C",2,1350]]},
+    {"case":"return_original","rev":4,"expected":[["C",2,1350],["D",2,900]]}
+  ]
+}

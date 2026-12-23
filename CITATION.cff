@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use this project in your research, please cite it."
+title: "Intent Optimization Protocol (IOP)"
+type: software
+version: 0.1.0
+authors:
+  - given-names: "Nielsen Castelo"
+    family-names: "Damasceno Dantas"
+repository-code: "https://github.com/nielsencastelo/intent-optimization-protocol"
