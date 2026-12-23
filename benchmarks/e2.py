@@ -36,12 +36,14 @@ CITIES = {"LON": "London", "PAR": "Paris", "DUB": "Dublin"}
 METHODS = {
     "iop": ("iop_query", False),
     "iop_compact": ("iop_query_compact", False),
+    "compact_full": ("iop_query_compact", False),  # same prompt, but always recomputes
     "intent_full": ("iop_query_full", False),
     "sql": ("sql_query", False),
     "code_sql": ("sql_query", True),
     "code_iop": ("iop_query", True),
 }
 CONTROL = "code_sql"
+DEFAULT_METHODS = [name for name in METHODS if name != "compact_full"]  # as in D08
 LOGGED = ("iop", "iop_compact", "code_iop")  # only these pay for the change log
 
 SYSTEM = (
@@ -275,6 +277,7 @@ def run_method(method, plan, base, folder, model, box, threshold, truths):
     command = [
         sys.executable, "-m", "benchmarks.e2_server", "--db", str(path),
         "--repair-threshold", str(threshold),
+        "--policy", "full" if method == "compact_full" else "adaptive",
     ]
     with base.clone(path, method in LOGGED) as store, StdioClient(command, cwd=ROOT) as client:
         agent = Agent(method, model, client, box)
@@ -339,7 +342,10 @@ def report(records):
     lines += ["", "| Ratio | Value | P50 (95% interval) | P95 (95% interval) |", "|---|---|---|---|"]
     pairs = [(name, CONTROL) for name in names if name != CONTROL and CONTROL in cells]
     pairs += [
-        pair for pair in (("iop", "intent_full"), ("iop", "sql"), ("iop_compact", "sql"))
+        pair for pair in (
+            ("iop", "intent_full"), ("iop_compact", "compact_full"),
+            ("iop", "sql"), ("iop_compact", "sql"), ("compact_full", "sql"),
+        )
         if set(pair) <= set(names)
     ]
     for method, control in pairs:
@@ -367,7 +373,7 @@ def main(argv=None):
     parser.add_argument("--sequences", type=int, default=1, help="sequences for each seed")
     parser.add_argument("--fraction", type=float, default=0.01, help="groups changed by a write")
     parser.add_argument("--threshold", type=float, default=0.3)
-    parser.add_argument("--methods", nargs="+", choices=METHODS, default=list(METHODS))
+    parser.add_argument("--methods", nargs="+", choices=METHODS, default=DEFAULT_METHODS)
     parser.add_argument("--output", type=Path, default=Path("runs"))
     parser.add_argument("--report", type=Path, help="only print the tables of an earlier run")
     args = parser.parse_args(argv)

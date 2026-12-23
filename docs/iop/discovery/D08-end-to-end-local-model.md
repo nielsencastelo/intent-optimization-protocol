@@ -66,6 +66,6 @@ python -m benchmarks.e2 --steps 10 --seeds 11 17 23 --sequences 4
 
 ## Next
 
-- Decide whether the contract should drop its constant fields.
-- Measure where the planner starts to matter end to end: more rows and other models.
+- The contract dropped its constant fields in v0.2. `iop_compact` now stands for the current contract and `iop` for v0.1.
+- Where the planner starts to matter end to end: see [D09](D09-when-the-planner-matters.md).
 - Test questions with several steps, where code execution should do better.

@@ -1,4 +1,4 @@
-# Experimental contract v0.1
+# Experimental contract v0.2
 
 Scope: read-only queries, one process, local SQLite and synthetic data from a single domain. The unit of consistency is the snapshot opened at the start of the query. Later writes appear in the next query. The concurrency test must distinguish these two moments.
 
@@ -10,17 +10,24 @@ This version describes flights. The code also supports synthetic orders, with th
 
 ## Input
 
-Use the `intent` object from `fixtures/scenarios.json`. Require every field and reject extra fields.
+```json
+{"destination":"LON","year":2026,"count_gt":1,"limit":2}
+```
+
+Require every field and reject extra fields.
 
 | Field | Accepted values |
 |---|---|
-| `version` | the integer 1 |
-| `metric` | `completed_spend` |
 | `destination` | `LON`, `PAR` or `DUB` |
 | `year` | integer from 2000 to 2100 |
 | `count_gt` | integer from 0 to 1000000 |
 | `limit` | integer from 1 to 100 |
-| `freshness` | `exact` |
+
+Answers are always exact, and each domain has a single metric, so neither is part of the input.
+
+### Contract v0.1
+
+The longer v0.1 form is still accepted, as in `fixtures/scenarios.json`. It adds three constants: `version` (the integer 1), `metric` (`completed_spend`) and `freshness` (`exact`). An intent with any of them must have all of them. Both forms mean the same and share cached state. Version 0.2 dropped the constants because writing them made a model slower than writing SQL ([D08](iop/discovery/D08-end-to-end-local-model.md)).
 
 Reject booleans as integers. The client cannot supply SQL, functions, a database path, a revision or an authorization scope.
 

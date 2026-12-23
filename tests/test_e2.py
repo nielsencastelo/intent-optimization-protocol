@@ -136,6 +136,14 @@ class ReplayTest(unittest.TestCase):
         records, _ = self.replay("iop_compact", lambda turn: e2.INTENT)  # no constants accepted
         self.assertTrue(all("invalid_intent" in record["error"] for record in records))
 
+    def test_compact_full_always_recomputes(self):
+        fields = ("destination", "year", "count_gt", "limit")
+        records, _ = self.replay(
+            "compact_full", lambda step: {name: self.intent(step)[name] for name in fields}
+        )
+        self.assertTrue(all(record["correct"] for record in records))
+        self.assertEqual({record["plan"] for record in records}, {"full"})
+
     def test_a_wrong_intent_is_a_silent_error(self):
         records, _ = self.replay("iop", lambda step: self.intent(step) | {"limit": 1})
         self.assertTrue(all(record["silent_error"] for record in records))

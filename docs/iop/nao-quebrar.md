@@ -25,6 +25,7 @@ Verify all of them with `python -m unittest discover -v` and `python oracle.py`.
 | A rejected write changes neither data nor revision | Same reason | `TransactionTest` |
 | Order is sum descending, passenger ascending, and the limit comes last | Ties must be deterministic | `cold_tie` scenario, `DifferentialTest` |
 | Missing or extra fields and booleans used as integers are rejected | Clients must not smuggle in SQL, scope or revision | `InvalidIntentTest` |
+| Intents of contract v0.1 stay valid, and an intent with only some of its constants is rejected | Existing clients and the fixtures use v0.1; a partial form is probably a mistake | `test_compact_intent`, `ScenarioTest` |
 | Domains are defined in code, never by a client | Their names go into the SQL text | None: check in review |
 | One database file holds one domain | Two domains would share revisions and log columns | `test_domains_do_not_mix` |
 | The log may be read partially only when the answer will be recomputed | A partial set of affected groups would give a wrong repair | `EarlyStopTest` |

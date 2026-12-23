@@ -14,6 +14,7 @@ from iop.errors import (
     SnapshotUnavailable,
 )
 from iop.executor import execute, explain
+from iop.intent import parse_intent
 from iop.store import FlightStore
 from oracle import reference  # independent reference: allowed in tests only
 
@@ -134,6 +135,20 @@ class InvalidIntentTest(StoreCase):
             for value in values:
                 with self.subTest(field=name, value=value):
                     self.assert_invalid(INTENT | {name: value})
+
+    def test_compact_intent(self):
+        """Contract v0.2 leaves out the constants. Both forms mean the same."""
+        compact = {name: INTENT[name] for name in ("destination", "year", "count_gt", "limit")}
+        self.assertEqual(parse_intent(compact), parse_intent(INTENT))
+        for extra in ("version", "metric", "freshness", "sql"):
+            with self.subTest(extra=extra):  # some constants are not enough
+                self.assert_invalid(compact | {extra: INTENT.get(extra)})
+        for name in compact:
+            with self.subTest(missing=name):
+                self.assert_invalid({k: v for k, v in compact.items() if k != name})
+        self.assert_invalid(compact | {"limit": True})
+        self.assert_invalid({})
+        self.assertNotIn("version", compact)  # the caller's object is not changed
 
     def test_inclusive_limits(self):
         for name, values in {

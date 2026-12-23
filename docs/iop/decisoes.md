@@ -1,13 +1,17 @@
 # Decisions
 
+## 2026-12-23: contract v0.2
+
+- An intent now has only the four fields that vary. The constants of v0.1 made a model write more tokens and lose to SQL ([D08](discovery/D08-end-to-end-local-model.md)).
+- The v0.1 form is still accepted, because existing clients and `fixtures/scenarios.json` use it. MCP advertises only the short form.
+- Both forms become the same `Intent`, so they share cached state. The format of the answer did not change.
+
 ## 2026-12-23: end-to-end benchmark and license
 
 - `benchmarks/e2.py` compares six ways for a local model to answer the same questions. See [D08](discovery/D08-end-to-end-local-model.md).
 - Raw SQL and the compact intent live in a separate benchmark server, so the production contract did not change.
 - Sandboxed programs may answer with `answer` or with their last expression, as in a REPL. Without this, the control failed because of form, not reasoning.
 - The project uses the Apache License 2.0.
-
-Open question: whether the contract should drop its constant fields, which made the model slower in D08.
 
 ## 2026-12-23: second domain and bounded log reading
 

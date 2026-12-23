@@ -60,10 +60,12 @@ class OrdersTest(unittest.TestCase):
 
     def test_mcp_schema_and_call(self):
         schema = tools(ORDERS)[0]["inputSchema"]
-        self.assertEqual(set(schema["properties"]), set(INTENT))
+        fields = {"region", "year", "count_gt", "limit"}
+        self.assertEqual(set(schema["properties"]), fields)
         server = Server(self.store, Planner(self.store))
-        result = server._call("iop_query", INTENT)
-        self.assertEqual(result["structuredContent"]["rows"][0], ["PEN", 2, 1000])
+        for intent in (INTENT, {name: INTENT[name] for name in fields}):
+            result = server._call("iop_query", intent)
+            self.assertEqual(result["structuredContent"]["rows"][0], ["PEN", 2, 1000])
 
     def test_random_changes_match_the_oracle(self):
         rng = random.Random(23)

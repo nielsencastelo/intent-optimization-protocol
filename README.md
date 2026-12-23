@@ -55,13 +55,10 @@ IOP is a layer that works over MCP, not a replacement for it.
 
 ```json
 {
-  "version": 1,
-  "metric": "completed_spend",
   "destination": "LON",
   "year": 2026,
   "count_gt": 1,
-  "limit": 2,
-  "freshness": "exact"
+  "limit": 2
 }
 ```
 
@@ -155,8 +152,8 @@ These numbers come from one machine and in-memory SQLite, and they measure the e
 |---|---|---|
 | Python that calls SQL (control) | 3,189 ms | 1.00 |
 | SQL | 3,178 ms | 1.00 |
-| Full intent (current contract) | 3,611 ms | 1.13 (loses) |
-| Compact intent (experimental) | 2,541 ms | 0.80 |
+| Full intent (contract v0.1) | 3,611 ms | 1.13 (loses) |
+| Compact intent (contract v0.2) | 2,541 ms | 0.80 |
 
 The model takes seconds and the query milliseconds, so at this scale the planner saves only about 1% of the total time. The compact intent wins because the model writes fewer tokens. See [D08](docs/iop/discovery/D08-end-to-end-local-model.md) for the method and its limits.
 
@@ -210,7 +207,7 @@ python -m benchmarks.report runs/<run_id>
 | [oracle.py](oracle.py) | Independent reference calculator |
 | [fixtures/scenarios.json](fixtures/scenarios.json) | Synthetic flights, changes and expected answers |
 | [tests/](tests/) | Scenario, differential, failure and protocol tests |
-| [docs/contract.md](docs/contract.md) | Experimental contract v0.1 |
+| [docs/contract.md](docs/contract.md) | Experimental contract v0.2 |
 | [docs/](docs/README.md) | Documentation index |
 
 ## Contributing

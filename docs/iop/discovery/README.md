@@ -10,3 +10,4 @@
 | [D06](D06-orders-group-size.md) | Do the conclusions hold in a second domain with larger groups? | Pilot done |
 | D07 | Can a cost estimate replace the fixed threshold? | Open |
 | [D08](D08-end-to-end-local-model.md) | Is IOP faster end to end with a real model? | Pilot done |
+| [D09](D09-when-the-planner-matters.md) | When does the planner matter end to end? | Paused; 3 of 6 runs done |

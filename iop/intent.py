@@ -25,16 +25,25 @@ class Intent:
 
 
 def intent_fields(domain):
-    return frozenset(
-        ("version", "metric", domain.segment, domain.period, "count_gt", "limit", "freshness")
-    )
+    """The fields of an intent. They are the only ones that vary between questions."""
+    return frozenset((domain.segment, domain.period, "count_gt", "limit"))
+
+
+def constant_fields(domain):
+    """Contract v0.1 also requires these. Each one has a single accepted value."""
+    return {"version": 1, "metric": domain.metric, "freshness": "exact"}
 
 
 def parse_intent(raw, domain=FLIGHTS):
     if type(raw) is not dict:
         raise InvalidIntent("the intent must be an object")
     expected = intent_fields(domain)
-    if raw.keys() != expected:
+    constants = constant_fields(domain)
+    if raw.keys() & constants.keys():  # contract v0.1: then all of them are required
+        expected |= constants.keys()
+    else:
+        raw = raw | constants
+    if raw.keys() != expected | constants.keys():
         missing = sorted(expected - raw.keys())
         extra = sorted(map(repr, raw.keys() - expected))
         raise InvalidIntent(f"missing fields: {missing}; unexpected fields: {extra}")

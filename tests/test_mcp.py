@@ -28,6 +28,13 @@ class SubprocessTest(unittest.TestCase):
                 self.assertEqual(answer["plan"], plan)
                 self.assertEqual(answer["rows"], [["A", 2, 1000], ["B", 2, 1000]])
                 self.assertEqual(json.loads(result["content"][0]["text"]), answer)
+            compact = {k: INTENT[k] for k in ("destination", "year", "count_gt", "limit")}
+            advertised = client.list_tools()[0]["inputSchema"]
+            self.assertEqual(set(advertised["properties"]), set(compact))
+            # The same cache entry serves both forms of the intent.
+            self.assertEqual(
+                client.call_tool("iop_query", compact)["structuredContent"]["plan"], "hit"
+            )
             self.assertEqual(
                 client.call_tool("iop_revision", {})["structuredContent"], {"revision": 0}
             )

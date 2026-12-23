@@ -1,7 +1,8 @@
-"""MCP server for the E2 benchmark: the production tools plus two experimental ones.
+"""MCP server for the E2 benchmark: the production tools plus read-only SQL.
 
-`sql_query` is a control condition; the IOP contract does not accept SQL. `iop_query_compact`
-asks the model only for the fields that vary, and fills in the constants of the contract.
+`sql_query` is a control condition; the IOP contract does not accept SQL. Here `iop_query`
+and `iop_query_full` still advertise the long intent of contract v0.1, so that the
+conditions of D08 stay the same. `iop_query_compact` advertises the current contract.
 """
 import argparse
 import sqlite3
@@ -10,6 +11,7 @@ from pathlib import Path
 from time import monotonic
 
 from iop.domain import FLIGHTS
+from iop.intent import constant_fields
 from iop.mcp_server import Server, _text, _tool, answer_schema, intent_schema, serve
 from iop.planner import Planner
 from iop.store import Store
@@ -35,22 +37,25 @@ SQL_TOOL = _tool(
 )
 
 
-def compact_tool(domain):
-    """Return the tool and the constant fields that it leaves out."""
-    full = intent_schema(domain)
-    fields = full["properties"]
-    constants = {name: field["const"] for name, field in fields.items() if "const" in field}
-    varying = {name: field for name, field in fields.items() if name not in constants}
-    schema = full | {"properties": varying, "required": sorted(varying)}
-    description = (
-        f"Rank each {domain.group} by {domain.metric.replace('_', ' ')}. Exact at the returned "
-        "snapshot; may reuse or repair earlier work."
+CONSTANTS = constant_fields(FLIGHTS)
+COMPACT_TOOL = _tool(
+    "iop_query_compact",
+    f"Rank each {FLIGHTS.group} by {FLIGHTS.metric.replace('_', ' ')}. Exact at the returned "
+    "snapshot; may reuse or repair earlier work.",
+    intent_schema(FLIGHTS),
+    answer_schema(FLIGHTS),
+)
+
+
+def long_schema(domain):
+    """The intent of contract v0.1, with its constant fields in their original order."""
+    schema = intent_schema(domain)
+    version, metric, freshness = (
+        {name: {"type": "integer" if name == "version" else "string", "const": value}}
+        for name, value in constant_fields(domain).items()
     )
-    tool = _tool("iop_query_compact", description, schema, answer_schema(domain))
-    return tool, constants
-
-
-COMPACT_TOOL, CONSTANTS = compact_tool(FLIGHTS)
+    properties = version | metric | schema["properties"] | freshness
+    return schema | {"properties": properties, "required": sorted(properties)}
 
 
 class ReadOnlySql:
@@ -89,6 +94,9 @@ class BenchmarkServer(Server):
     def _dispatch(self, method, params):
         result = super()._dispatch(method, params)
         if method == "tools/list":
+            for tool in result["tools"]:
+                if tool["name"] in ("iop_query", "iop_query_full"):
+                    tool["inputSchema"] = long_schema(FLIGHTS)
             result["tools"] += [SQL_TOOL, COMPACT_TOOL]
         return result
 
@@ -97,7 +105,7 @@ class BenchmarkServer(Server):
             if type(arguments) is not dict or CONSTANTS.keys() & arguments.keys():
                 body = {"error": {"code": "invalid_intent", "message": "unexpected fields"}}
                 return {"content": [_text(body)], "isError": True}
-            return super()._call("iop_query", arguments | CONSTANTS)  # validated as usual
+            return super()._call("iop_query", arguments)
         if name != "sql_query":
             return super()._call(name, arguments)
         try:
@@ -115,9 +123,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--db", required=True)
     parser.add_argument("--repair-threshold", type=float, required=True)
+    parser.add_argument("--policy", choices=("adaptive", "full"), default="adaptive")
     args = parser.parse_args()
     with Store(args.db, FLIGHTS) as store:
-        planner = Planner(store, repair_threshold=args.repair_threshold)
+        planner = Planner(store, args.policy, args.repair_threshold)
         sql = ReadOnlySql(args.db)
         try:
             serve(BenchmarkServer(store, planner, sql), sys.stdin.buffer, sys.stdout.buffer)

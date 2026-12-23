@@ -7,7 +7,7 @@ from pathlib import Path
 from iop.domain import FLIGHTS, ORDERS
 from iop.errors import IopError
 from iop.executor import execute
-from iop.intent import COUNT_GT_RANGE, LIMIT_RANGE, intent_fields
+from iop.intent import COUNT_GT_RANGE, LIMIT_RANGE
 from iop.planner import Planner
 from iop.store import Store
 
@@ -21,21 +21,20 @@ def _integer(bounds):
 
 
 def intent_schema(domain):
+    """What clients see. Intents in the longer v0.1 form are accepted but not advertised."""
+    properties = {
+        domain.segment: {"type": "string", "enum": list(domain.segments)},
+        domain.period: _integer(domain.period_range),
+        "count_gt": _integer(COUNT_GT_RANGE) | {
+            "description": f"Keep each {domain.group} with strictly more {domain.flag} "
+            f"{domain.table} than this."
+        },
+        "limit": _integer(LIMIT_RANGE),
+    }
     return {
         "type": "object",
-        "properties": {
-            "version": {"type": "integer", "const": 1},
-            "metric": {"type": "string", "const": domain.metric},
-            domain.segment: {"type": "string", "enum": list(domain.segments)},
-            domain.period: _integer(domain.period_range),
-            "count_gt": _integer(COUNT_GT_RANGE) | {
-                "description": f"Keep each {domain.group} with strictly more {domain.flag} "
-                f"{domain.table} than this."
-            },
-            "limit": _integer(LIMIT_RANGE),
-            "freshness": {"type": "string", "const": "exact"},
-        },
-        "required": sorted(intent_fields(domain)),
+        "properties": properties,
+        "required": sorted(properties),
         "additionalProperties": False,
     }
 
