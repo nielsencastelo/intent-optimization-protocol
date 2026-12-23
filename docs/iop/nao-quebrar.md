@@ -1,0 +1,21 @@
+# Invariants: do not break
+
+Verify all of them with `python -m unittest discover -v` and `python oracle.py`.
+
+| Invariant | Why | Test |
+|---|---|---|
+| Production code never imports `oracle.py`; expected values are never edited to match the code | The reference is only useful while independent | None: check in review |
+| `rows` and `snapshot` come from the same read transaction | Otherwise an answer may claim the wrong revision | `SnapshotTest` |
+| Every accepted write adds exactly 1 to the revision, in the same transaction, even if it does not affect any query | Gap detection depends on a contiguous sequence | `ScenarioTest`, `DifferentialTest`, `test_failure_on_revision_rolls_back_data` |
+| The log entry is written in the same transaction as the change | A missing entry must be a visible gap, never a silent one | `test_rolled_back_write_is_not_logged` |
+| A gap in the log forces `full` | Repairing from an incomplete log gives wrong answers | `FallbackTest` |
+| Repair considers passengers from both the old and the new image | A flight can move between passengers or leave the filter | `PlanTest` |
+| Cached state keeps groups below the cutoff | They can enter the ranking without changing | `test_unchanged_group_enters_ranking` |
+| Cache entries match by `epoch` and revision | The initial load keeps revision 0; equal numbers can describe different histories | `test_initial_load_does_not_match_empty_cache` |
+| Entries are immutable, published after the read succeeds, and never replace a newer revision | A failure or a slow reader must not corrupt the cache | `FailureTest`, `CacheTest` |
+| Authorization runs on every call, before the cache, with a scope from the host | Revoked access must not be served from cache | `ScopeTest` |
+| Only seeds 11, 17 and 23 run in the pilot | Reserved seeds would be contaminated | `argparse` choices in `benchmarks/e1.py` |
+| A rejected write changes neither data nor revision | Same reason | `TransactionTest` |
+| Order is sum descending, passenger ascending, and the limit comes last | Ties must be deterministic | `cold_tie` scenario, `DifferentialTest` |
+| Missing or extra fields and booleans used as integers are rejected | Clients must not smuggle in SQL, scope or revision | `InvalidIntentTest` |
+| `completed = 1` stays literal in the SQL | SQLite only uses the partial index if it can prove the predicate | `QueryPlanTest` |

@@ -1,0 +1,30 @@
+.env*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.db
+*.sqlite*
+*.pem
+*.key
+*.log
+runs/
+models/
+private/
+
+# Local planning and history files
+PLANO*.md
+plano*.md
+*.bundle
+
+# Python artifacts and local settings
+*.py[cod]
+venv/
+.coverage
+htmlcov/
+.mypy_cache/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
