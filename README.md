@@ -1,10 +1,17 @@
 # Intent Optimization Protocol (IOP)
 
+[![Tests](https://github.com/nielsencastelo/intent-optimization-protocol/actions/workflows/tests.yml/badge.svg)](https://github.com/nielsencastelo/intent-optimization-protocol/actions/workflows/tests.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)
+![Status: early research](https://img.shields.io/badge/status-early%20research-orange)
+
 **Exact, freshness-aware answers for AI agents that ask the same analytical question again and again.**
 
-The Intent Optimization Protocol is an experimental research project on how an AI agent should answer repeated analytical queries over changing data. The agent sends a small structured *intent* instead of SQL. The executor chooses between full recomputation, a version-checked cache and incremental repair, and every answer names the data snapshot it belongs to.
+AI agents often repeat an analytical query while the data underneath keeps changing. With IOP, the agent sends a small structured *intent* instead of SQL. A planner then recomputes the answer, reuses a version-checked cache or repairs only what changed. Every answer is exact and names the data snapshot it belongs to.
 
-> **Status: early research.** The executor, cache, group-level repair and a local Model Context Protocol (MCP) server work on synthetic data and on a public retail dataset. The comparison with real agents has not been run, and there are no confirmed performance results to report.
+[Quickstart](#quickstart) · [MCP server](#use-it-from-an-mcp-client) · [Pilot results](#pilot-results) · [Limitations](#limitations) · [Documentation](docs/README.md)
+
+> **Status: early research.** The executor, planner and local Model Context Protocol (MCP) server work on synthetic data and on a public retail dataset. All results so far are exploratory, and the comparison with real agents has not been run.
 
 ## Why it matters
 
@@ -36,11 +43,33 @@ flowchart LR
 
 Every write stores its before and after images in a change log, in the same transaction. The planner uses the log to find the affected groups, reads only those again and rebuilds the ranking. If the log has a gap, it recomputes everything.
 
+| Plan | When it is used | What it reads |
+|---|---|---|
+| `full` | No usable state, or too much changed | All rows that match the intent |
+| `hit` | Nothing relevant changed | At most the change log |
+| `repair` | Few groups changed | The change log and the affected groups |
+
 IOP is a layer that works over MCP, not a replacement for it.
+
+### An intent
+
+```json
+{
+  "version": 1,
+  "metric": "completed_spend",
+  "destination": "LON",
+  "year": 2026,
+  "count_gt": 1,
+  "limit": 2,
+  "freshness": "exact"
+}
+```
+
+This asks for the two passengers who spent the most on completed flights to London in 2026, among those with more than one such flight. The [contract](docs/contract.md) defines every field and rule.
 
 ## Quickstart
 
-Requires Python 3.11 or newer. There are no dependencies: only the standard library is used.
+Requires Python 3.11 or newer. Only the standard library is used, so there is nothing else to install.
 
 ```bash
 git clone https://github.com/nielsencastelo/intent-optimization-protocol.git
@@ -62,6 +91,8 @@ with FlightStore(":memory:") as store:
     store.cancel(2)  # passenger A cancels a flight
     print(planner.answer(data["intent"]))
 ```
+
+The first answer is computed in full. After the cancellation, only passenger A is read again:
 
 ```text
 {'version': 1, 'snapshot': 0, 'plan': 'full', 'rows': [['A', 2, 1000], ['B', 2, 1000]], 'fallback_reason': None}
@@ -93,7 +124,32 @@ The server speaks MCP over stdio and exposes `iop_query`, `iop_query_full` and `
 
 If your client does not support `cwd`, set `PYTHONPATH` to the repository and use an absolute path in `--load`. Without `--repair-threshold`, the server recomputes after any relevant change.
 
-## Run the executor benchmarks
+## Pilot results
+
+Values are the time of `repair` divided by the time of full recomputation, **including the cost of writing the change log**. Below 1, repair is faster.
+
+**Real data.** Sales and cancellations from [Online Retail II](https://doi.org/10.24432/C5CG6D) (Chen, 2012, CC BY 4.0), replayed in their original order with one query after each period. Median of paired steps:
+
+| Query every | Groups changed | Ratio |
+|---|---|---|
+| Hour | 0.18% | 0.13 |
+| Day | 1.78% | 0.68 |
+| Week | 10.69% | 1.16 (repair loses) |
+
+**Synthetic orders.** 100,000 orders, ratio of mean times:
+
+| Orders per product | 1% of products changed | 10% | 50% |
+|---|---|---|---|
+| 10 | 0.29 | 1.10 (loses) | 1.65 (loses) |
+| 50 | 0.10 | 0.56 | 1.27 (loses) |
+| 200 | 0.05 | 0.27 | 0.84 |
+| 1,000 | 0.03 | 0.13 | 0.51 |
+
+Repair wins when few groups change or when groups are large. It loses when many small groups change. No incorrect answer was found in these runs.
+
+These numbers come from one machine and in-memory SQLite, and they measure the executor only, without a model or an agent. The [pilot notes](docs/iop/discovery/README.md) give the method, confidence intervals where available, and the negative results.
+
+### Run the benchmarks
 
 ```bash
 python -m benchmarks.e1 --rows 10000 --steps 20
@@ -101,9 +157,7 @@ python -m benchmarks.retail --batches day --max-steps 20
 python -m benchmarks.report runs/<run_id>
 ```
 
-`e1` uses synthetic flights. `retail` replays real sales and cancellations from [Online Retail II](https://doi.org/10.24432/C5CG6D) (Chen, 2012, CC BY 4.0); the first run downloads about 45 MB and converts it. Both replay identical events against every policy and write raw attempts, a summary and an environment manifest to `runs/`.
-
-The [pilot notes](docs/iop/discovery/README.md) show where repair wins and where it loses. So far, it wins when few groups change or when groups are large, and it loses when many small groups change. These runs measure the executor only and are exploratory.
+`e1` uses synthetic data. `retail` downloads about 45 MB on its first run. Both replay identical events against every policy and write raw attempts, a summary and an environment manifest to `runs/`.
 
 ## Correctness first
 
@@ -113,26 +167,31 @@ The [pilot notes](docs/iop/discovery/README.md) show where repair wins and where
 - **Atomic history.** A write, its revision and its log entry commit together or not at all.
 - **Explicit failure.** A failed read raises an error instead of returning an old answer.
 
+## Limitations
+
+- **One query shape:** a filtered top-k ranking by sum, with a minimum count, in two domains (flights and orders).
+- **Local only:** one process, one SQLite database and MCP over stdio. There is no remote transport or multi-user authorization.
+- **Manual threshold:** the planner uses a fixed repair threshold, and the pilot shows that one value does not fit every dataset.
+- **Narrow baseline:** full recomputation uses a covering index, but no other database or materialized view has been compared.
+
 ## Roadmap
 
 | Stage | Status |
 |---|---|
 | Contract, synthetic scenarios and reference oracle | Done |
-| SQLite store and full recomputation | Done |
-| Change log, versioned cache and group-level repair | Done |
+| SQLite store, change log, cache and group-level repair | Done |
 | Local MCP server and client | Done |
 | Executor benchmarks on synthetic and real data | Pilot done |
 | Second domain with synthetic orders | Pilot done |
-| End-to-end comparison with programmatic tool use | Planned |
-
-Negative results will be reported too.
+| Cost estimate in place of the fixed threshold | Next |
+| End-to-end comparison with a local model and programmatic tool use | Planned |
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | [iop/](iop/) | Validation, store, executor, planner, cache and MCP server |
-| [benchmarks/](benchmarks/) | Executor benchmarks on synthetic and real data |
+| [benchmarks/](benchmarks/) | Workload replay, calibration, bootstrap intervals and transport cost |
 | [oracle.py](oracle.py) | Independent reference calculator |
 | [fixtures/scenarios.json](fixtures/scenarios.json) | Synthetic flights, changes and expected answers |
 | [tests/](tests/) | Scenario, differential, failure and protocol tests |
@@ -143,7 +202,7 @@ Negative results will be reported too.
 
 Questions, counterexamples and related work are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and [SECURITY.md](SECURITY.md) to report a vulnerability.
 
-## Author
+## Author and citation
 
 Created and developed by **Nielsen Castelo Damasceno Dantas** ([@nielsencastelo](https://github.com/nielsencastelo)). To cite the project, see [CITATION.cff](CITATION.cff).
 

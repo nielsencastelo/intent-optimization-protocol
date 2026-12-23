@@ -11,4 +11,4 @@ Order of authority: tests, then code, then documentation.
 | [decisoes.md](decisoes.md) | Decisions and open questions, newest first |
 | [discovery/](discovery/README.md) | Experiments and their results |
 
-Not implemented: programmatic tool use in a sandbox, model integration, remote transport and a second domain.
+Not implemented: programmatic tool use in a sandbox, model integration and remote transport.
