@@ -12,9 +12,11 @@ Verify all of them with `python -m unittest discover -v` and `python oracle.py`.
 | Repair considers passengers from both the old and the new image | A flight can move between passengers or leave the filter | `PlanTest` |
 | Cached state keeps groups below the cutoff | They can enter the ranking without changing | `test_unchanged_group_enters_ranking` |
 | Cache entries match by `epoch` and revision | The initial load keeps revision 0; equal numbers can describe different histories | `test_initial_load_does_not_match_empty_cache` |
+| `rerank` always equals `rank` | The shortcut is only valid down to the old boundary | `RerankTest` |
 | Entries are immutable, published after the read succeeds, and never replace a newer revision | A failure or a slow reader must not corrupt the cache | `FailureTest`, `CacheTest` |
 | Authorization runs on every call, before the cache, with a scope from the host | Revoked access must not be served from cache | `ScopeTest` |
-| Only seeds 11, 17 and 23 run in the pilot | Reserved seeds would be contaminated | `argparse` choices in `benchmarks/e1.py` |
+| Only seeds 11, 17 and 23 run in the pilot | Reserved seeds would be contaminated | None: enforced by `argparse` in `benchmarks/e1.py` |
+| Real data stays in `data/` and results in `runs/`, both ignored by Git; reports never list customers | License, size and privacy | None: check in review |
 | A rejected write changes neither data nor revision | Same reason | `TransactionTest` |
 | Order is sum descending, passenger ascending, and the limit comes last | Ties must be deterministic | `cold_tie` scenario, `DifferentialTest` |
 | Missing or extra fields and booleans used as integers are rejected | Clients must not smuggle in SQL, scope or revision | `InvalidIntentTest` |

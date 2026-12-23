@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from benchmarks.e1 import Workload, main, percentile
+from benchmarks.e1 import Workload, main
+from benchmarks.replay import percentile
 
 
 class E1Test(unittest.TestCase):
@@ -22,11 +23,11 @@ class E1Test(unittest.TestCase):
                 self.assertEqual(code, 0)
                 run = next(Path(folder).iterdir())
                 lines = (run / "attempts.jsonl").read_text(encoding="utf-8").splitlines()
-                # 3 fractions x 4 methods x (1 cold + 2 steps x 3 phases)
-                self.assertEqual(len(lines), 84)
+                # 3 fractions x 5 methods x (1 cold + 2 steps x 3 phases)
+                self.assertEqual(len(lines), 105)
                 self.assertTrue(all(json.loads(line)["correct"] for line in lines))
                 with open(run / "summary.csv", encoding="utf-8", newline="") as file:
-                    self.assertEqual(len(list(csv.DictReader(file))), 48)
+                    self.assertEqual(len(list(csv.DictReader(file))), 72)
 
     def test_same_seed_gives_same_events(self):
         first, second = (Workload(500, "uniform", 11) for _ in range(2))

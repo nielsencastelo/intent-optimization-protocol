@@ -1,9 +1,9 @@
-"""Minimal MCP client over stdio. Counts transport bytes for the experiments.
-
-Calls block until the server replies: there is no timeout yet.
-"""
+"""Minimal MCP client over stdio. Counts transport bytes for the experiments."""
 import json
+import queue
 import subprocess
+import threading
+from time import monotonic
 
 from iop.mcp_server import PROTOCOL_VERSIONS
 
@@ -13,13 +13,18 @@ class McpError(Exception):
 
 
 class StdioClient:
-    def __init__(self, command, cwd=None):
+    def __init__(self, command, cwd=None, timeout=30):
+        self._timeout = timeout
         self.bytes_sent = 0
         self.bytes_received = 0
         self._next_id = 0
         self._process = subprocess.Popen(
             command, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE
         )
+        # Pipes have no portable read timeout, so a thread feeds a queue.
+        self._lines = queue.Queue()
+        self._reader = threading.Thread(target=self._read, daemon=True)
+        self._reader.start()
         try:
             self.server = self.request(
                 "initialize",
@@ -53,7 +58,13 @@ class StdioClient:
         except subprocess.TimeoutExpired:
             self._process.kill()
             self._process.wait()
+        self._reader.join()
         self._process.stdout.close()
+
+    def _read(self):
+        for line in self._process.stdout:
+            self._lines.put(line)
+        self._lines.put(b"")  # end of stream
 
     def _send(self, message):
         line = json.dumps(message, separators=(",", ":")).encode() + b"\n"
@@ -64,9 +75,14 @@ class StdioClient:
     def request(self, method, params):
         self._next_id += 1
         self._send({"jsonrpc": "2.0", "id": self._next_id, "method": method, "params": params})
+        deadline = monotonic() + self._timeout
         while True:
-            line = self._process.stdout.readline()
+            try:
+                line = self._lines.get(timeout=max(0, deadline - monotonic()))
+            except queue.Empty:
+                raise McpError(f"no reply to {method} in {self._timeout} s") from None
             if not line:
+                self._lines.put(b"")  # keep later calls from waiting
                 raise McpError("the server closed the connection")
             self.bytes_received += len(line)
             reply = json.loads(line)

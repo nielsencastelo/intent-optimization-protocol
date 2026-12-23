@@ -42,9 +42,34 @@ class Trace:
     decision_ms: float
 
 
+def _order(row):
+    return -row[2], row[0]
+
+
 def rank(groups, intent):
     eligible = ((p, n, total) for p, (n, total) in groups.items() if n > intent.count_gt)
-    return tuple(heapq.nsmallest(intent.limit, eligible, key=lambda row: (-row[2], row[0])))
+    return tuple(heapq.nsmallest(intent.limit, eligible, key=_order))
+
+
+def rerank(groups, intent, old_rows, affected):
+    """Same result as rank(groups, intent), usually without scanning every group.
+
+    An unaffected group missing from old_rows is either ineligible or sorts after the last
+    old row. So the affected groups and the old rows decide the ranking, as long as they
+    still fill it up to that old boundary. Otherwise, scan everything.
+    """
+    candidates = [row for row in old_rows if row[0] not in affected]
+    for passenger in affected:
+        count, total = groups.get(passenger, (0, 0))
+        if count > intent.count_gt:
+            candidates.append((passenger, count, total))
+    candidates.sort(key=_order)
+    top = tuple(candidates[: intent.limit])
+    if len(old_rows) < intent.limit:
+        return top  # old_rows already held every eligible group
+    if len(top) == intent.limit and _order(top[-1]) <= _order(old_rows[-1]):
+        return top
+    return rank(groups, intent)
 
 
 def allow_local(scope):
@@ -60,12 +85,15 @@ class Planner:
     adaptive: repair while affected groups <= repair_threshold * cached groups.
         Without a threshold there is no cost estimate, so it recomputes.
 
+    With lazy_state=True, the first answer of an intent caches only its rows. The groups
+    needed for repair are built when the data changes and the intent is asked again.
+
     `scope` comes from the trusted host, never from the intent. `authorize(scope)` runs
     on every call, before the cache is consulted.
     """
 
     def __init__(self, store, policy="adaptive", repair_threshold=None, cache=None,
-                 authorize=allow_local):
+                 authorize=allow_local, lazy_state=False):
         if policy not in POLICIES:
             raise ValueError(f"policy must be one of {POLICIES}")
         if repair_threshold is not None and not 0 <= repair_threshold <= 1:
@@ -76,6 +104,7 @@ class Planner:
         self._cache = StateCache() if cache is None else cache
         self._authorize = authorize
         self._keeps_groups = policy in ("repair", "adaptive")
+        self._lazy_state = lazy_state
 
     def answer(self, raw_intent, scope=LOCAL_SCOPE):
         return self.answer_with_trace(raw_intent, scope)[0]
@@ -92,7 +121,8 @@ class Planner:
             plan, reason, affected = self._decide(snapshot, intent, cached)
             decision_ms = (perf_counter() - started) * 1000
             if plan == "full":
-                entry = self._recompute(snapshot, intent)
+                with_groups = self._keeps_groups and not (self._lazy_state and cached is None)
+                entry = self._recompute(snapshot, intent, with_groups)
             elif plan == "repair":
                 entry = self._repair(snapshot, intent, cached, affected)
             else:
@@ -130,6 +160,8 @@ class Planner:
             return "full", "log_incomplete", None
         if not affected:
             return "hit", None, affected  # changes proven irrelevant
+        if cached.groups is None:
+            return "full", "state_missing", affected
         if self._policy == "adaptive":
             if self._threshold is None:
                 return "full", "no_estimate", affected
@@ -149,8 +181,9 @@ class Planner:
         image = (since, intent.destination, intent.year)
         return frozenset(row[0] for row in snapshot.db.execute(AFFECTED_SQL, image * 2))
 
-    def _recompute(self, snapshot, intent):
-        if not self._keeps_groups:
+    @staticmethod
+    def _recompute(snapshot, intent, with_groups):
+        if not with_groups:
             rows = tuple(full_rows(snapshot.db, intent))
             return Entry(snapshot.epoch, snapshot.revision, rows, None)
         found = snapshot.db.execute(GROUPS_SQL, (intent.destination, intent.year))
@@ -168,4 +201,5 @@ class Planner:
                 groups[passenger] = count, total
             else:
                 groups.pop(passenger, None)
-        return Entry(snapshot.epoch, snapshot.revision, rank(groups, intent), groups)
+        rows = rerank(groups, intent, cached.rows, affected)
+        return Entry(snapshot.epoch, snapshot.revision, rows, groups)

@@ -10,6 +10,7 @@ __pycache__/
 *.key
 *.log
 runs/
+data/
 models/
 private/
 

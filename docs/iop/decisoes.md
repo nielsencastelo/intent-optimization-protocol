@@ -1,5 +1,15 @@
 # Decisions
 
+## 2026-12-23: incremental ranking, lazy state and real data
+
+- `rerank` avoids scanning every group after a repair, and `lazy_state` avoids building groups for one-off intents. Lazy state is off by default: it moves the cost to the first relevant change.
+- The author authorized real public data for experiments. Tests and fixtures stay synthetic.
+- Online Retail II was chosen because it has real cancellations, timestamps and a clear license. It is downloaded on demand, checked by SHA-256 and never committed.
+- The contract did not change. Sales are mapped to it, so the study still covers a single query shape.
+- The MCP client now has a timeout, and E1 reports the observed minimum and Python memory.
+
+Results: [discovery/D01-executor-pilot.md](discovery/D01-executor-pilot.md).
+
 ## 2026-12-23: planner, MCP server and E1 harness
 
 - Added the change log, `StateCache`, `Planner`, a standard-library MCP server and client, and the E1 pilot benchmark.
@@ -13,8 +23,8 @@ Known limitations:
 
 - Restoring an old copy of a database file while a process keeps its cache can repeat an epoch and revision. Restart the process after a restore.
 - The change log grows until `prune_changes` is called; nothing calls it automatically.
-- The MCP client has no timeout. The server was tested only with this client.
-- E1 has no offline minimum-cost control and does not measure peak memory yet.
+- The MCP server was tested only with the client in this repository.
+- Memory figures cover the Python heap, not memory owned by SQLite.
 
 ## 2026-12-23: public material in English
 

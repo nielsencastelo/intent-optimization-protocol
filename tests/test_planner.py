@@ -7,7 +7,8 @@ from unittest import mock
 from iop.cache import Entry, StateCache
 from iop.errors import InvalidIntent, SnapshotUnavailable, Unauthorized
 from iop.executor import execute
-from iop.planner import Planner
+from iop.intent import parse_intent
+from iop.planner import Planner, rank, rerank
 from iop.store import FlightStore
 from oracle import reference
 from tests.test_baseline import FIXTURE, INTENT, StoreCase
@@ -77,6 +78,53 @@ class PlanTest(PlannerCase):
     def test_answers_do_not_expose_cached_state(self):
         self.planner.answer(INTENT)["rows"].clear()
         self.check("hit")
+
+
+class RerankTest(unittest.TestCase):
+    def test_matches_full_ranking(self):
+        rng = random.Random(23)
+        for case in range(3000):
+            intent = parse_intent(
+                INTENT | {"count_gt": rng.randrange(3), "limit": rng.randrange(1, 6)}
+            )
+
+            def group():
+                return rng.randrange(1, 5), rng.randrange(6) * 100
+
+            groups = {name: group() for name in "ABCDEFGH" if rng.random() < 0.8}
+            old_rows = rank(groups, intent)
+            affected = frozenset(rng.sample("ABCDEFGH", rng.randrange(1, 5)))
+            for name in affected:
+                groups.pop(name, None)
+                if rng.random() < 0.7:
+                    groups[name] = group()
+            with self.subTest(case=case):
+                self.assertEqual(rerank(groups, intent, old_rows, affected), rank(groups, intent))
+
+    def test_scans_only_when_the_boundary_drops(self):
+        intent = parse_intent(INTENT | {"limit": 2})
+        groups = {"A": (2, 900), "B": (2, 800), "C": (2, 700), "D": (2, 600)}
+        old_rows = rank(groups, intent)
+        with mock.patch("iop.planner.rank", side_effect=AssertionError("scanned")):
+            changed = groups | {"D": (2, 850)}
+            self.assertEqual(
+                rerank(changed, intent, old_rows, {"D"}), (("A", 2, 900), ("D", 2, 850))
+            )
+            with self.assertRaisesRegex(AssertionError, "scanned"):
+                rerank(groups | {"A": (2, 1)}, intent, old_rows, {"A"})
+
+
+class LazyStateTest(PlannerCase):
+    def test_groups_are_built_after_the_first_relevant_change(self):
+        planner = Planner(self.store, "repair", lazy_state=True)
+        self.assertIsNone(planner.answer_with_trace(INTENT)[1].total_groups)
+        self.check("hit", None, planner)
+        self.store.cancel(6)
+        self.check("hit", None, planner)
+        self.store.cancel(2)
+        self.check("full", "state_missing", planner)
+        self.store.correct_amount(3, 100)
+        self.check("repair", None, planner)
 
 
 class FallbackTest(PlannerCase):
@@ -218,7 +266,8 @@ class PlannerDifferentialTest(unittest.TestCase):
         with FlightStore(":memory:") as store:
             store.load(records.values())
             planners = [Planner(store, "repair"), Planner(store, "adaptive", 0.3),
-                        Planner(store, "invalidate")]
+                        Planner(store, "invalidate"),
+                        Planner(store, "repair", lazy_state=True)]
             for step in range(300):
                 for _ in range(rng.randrange(0, 4)):
                     kind = rng.choice(["insert", "replace", "cancel", "delete"])

@@ -40,6 +40,17 @@ class SubprocessTest(unittest.TestCase):
             self.assertGreater(client.bytes_received, 0)
 
 
+class TimeoutTest(unittest.TestCase):
+    def test_silent_server(self):
+        command = [sys.executable, "-c", "import sys; sys.stdin.read()"]
+        with self.assertRaisesRegex(McpError, "no reply"):
+            StdioClient(command, timeout=0.2)
+
+    def test_server_that_exits(self):
+        with self.assertRaises((McpError, OSError)):
+            StdioClient([sys.executable, "-c", ""], timeout=20)
+
+
 class ProtocolTest(StoreCase):
     def setUp(self):
         super().setUp()

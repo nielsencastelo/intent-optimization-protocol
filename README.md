@@ -4,7 +4,7 @@
 
 The Intent Optimization Protocol is an experimental research project on how an AI agent should answer repeated analytical queries over changing data. The agent sends a small structured *intent* instead of SQL. The executor chooses between full recomputation, a version-checked cache and incremental repair, and every answer names the data snapshot it belongs to.
 
-> **Status: early research.** The executor, cache, group-level repair and a local Model Context Protocol (MCP) server work on synthetic data. The comparison with real agents has not been run, and there are no confirmed performance results to report.
+> **Status: early research.** The executor, cache, group-level repair and a local Model Context Protocol (MCP) server work on synthetic data and on a public retail dataset. The comparison with real agents has not been run, and there are no confirmed performance results to report.
 
 ## Why it matters
 
@@ -93,13 +93,17 @@ The server speaks MCP over stdio and exposes `iop_query`, `iop_query_full` and `
 
 If your client does not support `cwd`, set `PYTHONPATH` to the repository and use an absolute path in `--load`. Without `--repair-threshold`, the server recomputes after any relevant change.
 
-## Run the executor benchmark
+## Run the executor benchmarks
 
 ```bash
 python -m benchmarks.e1 --rows 10000 --steps 20
+python -m benchmarks.retail --batches day --max-steps 20
+python -m benchmarks.report runs/<run_id>
 ```
 
-It replays identical events against four policies and writes raw attempts, a summary and an environment manifest to `runs/`. These are pilot runs: they measure the executor only and are not confirmatory results.
+`e1` uses synthetic flights. `retail` replays real sales and cancellations from [Online Retail II](https://doi.org/10.24432/C5CG6D) (Chen, 2012, CC BY 4.0); the first run downloads about 45 MB and converts it. Both replay identical events against every policy and write raw attempts, a summary and an environment manifest to `runs/`.
+
+The [pilot notes](docs/iop/discovery/D01-executor-pilot.md) show where repair wins and where it loses. They measure the executor only and are exploratory.
 
 ## Correctness first
 
@@ -117,7 +121,7 @@ It replays identical events against four policies and writes raw attempts, a sum
 | SQLite store and full recomputation | Done |
 | Change log, versioned cache and group-level repair | Done |
 | Local MCP server and client | Done |
-| Executor benchmark harness | Done; pilot runs in progress |
+| Executor benchmarks on synthetic and real data | Pilot done |
 | End-to-end comparison with programmatic tool use | Planned |
 
 Negative results will be reported too.
@@ -127,7 +131,7 @@ Negative results will be reported too.
 | Path | Contents |
 |---|---|
 | [iop/](iop/) | Validation, store, executor, planner, cache and MCP server |
-| [benchmarks/](benchmarks/) | Executor benchmark (E1) |
+| [benchmarks/](benchmarks/) | Executor benchmarks on synthetic and real data |
 | [oracle.py](oracle.py) | Independent reference calculator |
 | [fixtures/scenarios.json](fixtures/scenarios.json) | Synthetic flights, changes and expected answers |
 | [tests/](tests/) | Scenario, differential, failure and protocol tests |
